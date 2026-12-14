@@ -1,0 +1,351 @@
+package com.adhd.shell
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PorterDuff
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Message
+import android.util.Log
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.adhd.shell.bridge.WebAppInterface
+import com.adhd.shell.overlay.OverlayService
+import com.adhd.shell.permission.PermissionGuideActivity
+import com.adhd.shell.sync.WsClient
+import com.adhd.shell.util.Prefs
+
+/**
+ * 原生薄壳：只加载 H5 界面（/app），并把原生能力（悬浮窗/强提醒/计时）经 JS Bridge 暴露给 H5。
+ * 系统级的事（悬浮窗、亮屏、后台计时、长连接）留在这里；可见交互都随服务端 H5 更新。
+ */
+class MainActivity : AppCompatActivity() {
+    companion object {
+        const val EXTRA_GOTO = "goto"
+        const val EXTRA_GOTO_TODO = "todo"
+        const val EXTRA_SESSION = "session_kind"
+        private const val TAG = "MainActivity"
+        private val APP_PAGES = setOf("todo", "pomodoro", "rest", "history", "milestone")
+    }
+
+    private lateinit var webView: WebView
+    private lateinit var progress: ProgressBar
+    private lateinit var externalBar: View
+    private lateinit var externalHost: TextView
+    private lateinit var pageBack: View
+    private lateinit var externalNav: LinearLayout
+    private var clearHistoryOnAppReturn = false
+    private var pendingPage: String? = null
+    private var pendingSession: String? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        webView = findViewById(R.id.webview)
+        progress = findViewById(R.id.progress)
+        externalBar = findViewById(R.id.external_bar)
+        externalHost = findViewById(R.id.external_host)
+        pageBack = findViewById(R.id.external_page_back)
+        pageBack.setOnClickListener { goBackOnePage() }
+        findViewById<View>(R.id.external_back).setOnClickListener { returnToApp(null) }
+        externalNav = findViewById(R.id.external_nav)
+        for (i in 0 until externalNav.childCount) {
+            val item = externalNav.getChildAt(i)
+            item.setOnClickListener {
+                val page = item.tag as? String
+                if (page in APP_PAGES) returnToApp(page)
+            }
+        }
+        val root = findViewById<View>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            v.setPadding(v.paddingLeft, top, v.paddingRight, v.paddingBottom)
+            val pad = (8 * resources.displayMetrics.density).toInt()
+            externalNav.setPadding(0, pad, 0, bottom + pad)
+            insets
+        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isExternalPage()) {
+                    if (canGoBackToPage()) goBackOnePage() else returnToApp(null)
+                    return
+                }
+                // 外链留在历史里，只等「延迟休息」回去。系统返回不把人送回网页。
+                if (canGoBackToPage()) return
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                    return
+                }
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        })
+        configureWebView()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView() {
+        val s = webView.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
+        s.cacheMode = WebSettings.LOAD_DEFAULT   // H5 常换常新，走默认缓存策略
+        s.mediaPlaybackRequiresUserGesture = false
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        s.userAgentString = s.userAgentString + " ADHD-Shell/0.1"
+        // target=_blank 的休息区外链走 onCreateWindow，仍拉回当前 WebView
+        s.setSupportMultipleWindows(true)
+        s.javaScriptCanOpenWindowsAutomatically = true
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        }
+
+        webView.addJavascriptInterface(WebAppInterface(this), "Android")
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url ?: return false
+                // 非网页协议不在壳里打开
+                if (uri.scheme != "http" && uri.scheme != "https") return true
+                // 休息区外链留在当前 WebView。交给系统浏览器时，模拟器上的 Chrome
+                // 首次启动会进入 Google 登录，返回键回不到本应用。
+                updateExternalBar(uri.toString())
+                return false
+            }
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                updateExternalBar(url)
+            }
+            override fun onPageFinished(view: WebView?, url: String?) {
+                syncAuthFromCookie()
+                updateExternalBar(url)
+                if (!isExternalUrl(url)) {
+                    if (clearHistoryOnAppReturn) {
+                        webView.clearHistory()
+                        clearHistoryOnAppReturn = false
+                        Prefs.setRestHistoryHeld(this@MainActivity, false)
+                    }
+                    openPendingPage()
+                    deliverPendingSession()
+                }
+            }
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                // 站内 pushState 不会走 onPageFinished，返回按钮要跟着历史记录更新。
+                updateExternalBar(url ?: view?.url)
+            }
+        }
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+                progress.progress = newProgress
+            }
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                result?.confirm(); return true
+            }
+            override fun onCreateWindow(
+                view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message
+            ): Boolean {
+                val popup = WebView(view.context)
+                popup.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        val target = request.url?.toString() ?: return true
+                        view.loadUrl(target)
+                        updateExternalBar(target)
+                        return true
+                    }
+                }
+                val transport = resultMsg.obj as WebView.WebViewTransport
+                transport.webView = popup
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
+        loadApp()
+    }
+
+    private fun baseUrl(): String = Prefs.getServer(this, BuildConfig.SERVER_BASE_URL)
+
+    fun loadApp() {
+        // 查询串用来避开 WebView 里缓存的旧首页，页面本身仍是 /app。
+        webView.loadUrl(baseUrl() + "/app?shell=5")
+    }
+
+    private fun appHost(): String? = Uri.parse(baseUrl()).host
+
+    private fun isExternalUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = Uri.parse(url)
+        if (uri.scheme != "http" && uri.scheme != "https") return false
+        return uri.host != null && uri.host != appHost()
+    }
+
+    private fun isExternalPage(): Boolean = isExternalUrl(webView.url)
+
+    /** 上一条历史是网页时才能退回；上一条是应用本身时只保留「返回应用」。 */
+    private fun canGoBackToPage(): Boolean {
+        val list = webView.copyBackForwardList()
+        val index = list.currentIndex
+        if (index <= 0) return false
+        return isExternalUrl(list.getItemAtIndex(index - 1)?.url)
+    }
+
+    private fun goBackOnePage() {
+        if (!canGoBackToPage()) return
+        webView.goBack()
+    }
+
+    private fun updateExternalBar(url: String?) {
+        val external = isExternalUrl(url)
+        externalBar.visibility = if (external) View.VISIBLE else View.GONE
+        externalNav.visibility = if (external) View.VISIBLE else View.GONE
+        pageBack.visibility = if (external && canGoBackToPage()) View.VISIBLE else View.GONE
+        if (external) {
+            externalHost.text = Uri.parse(url).host.orEmpty()
+            styleExternalNav("rest")
+            if (Prefs.isRestSessionActive(this) && !url.isNullOrBlank()) {
+                Prefs.setRestReturnUrl(this, url)
+            }
+        }
+    }
+
+    /** 清掉留在应用页后面的外链历史。当前如果就在网页上，不动。 */
+    fun discardRestHistory() {
+        if (!::webView.isInitialized || isExternalPage()) return
+        if (canGoBackToPage()) webView.clearHistory()
+    }
+
+    /** 延迟休息：退回刚才那一页；历史没了就打开记下的网址。 */
+    fun reopenRestPage(fallbackUrl: String?) {
+        if (canGoBackToPage()) {
+            webView.goBack()
+            return
+        }
+        val target = listOf(fallbackUrl, Prefs.getRestReturnUrl(this)).firstOrNull { isExternalUrl(it) }
+        if (target != null) webView.loadUrl(target)
+    }
+
+    private fun styleExternalNav(selected: String) {
+        val active = Color.parseColor("#6D5EFC")
+        val idle = Color.parseColor("#9AA0B0")
+        for (i in 0 until externalNav.childCount) {
+            val item = externalNav.getChildAt(i) as? LinearLayout ?: continue
+            val color = if (item.tag == selected) active else idle
+            val icon = item.getChildAt(0) as? ImageView
+            val label = item.getChildAt(1) as? TextView
+            icon?.setColorFilter(color, PorterDuff.Mode.SRC_IN)
+            label?.setTextColor(color)
+        }
+    }
+
+    private fun returnToApp(page: String?, keepHistory: Boolean = false) {
+        pendingPage = page?.takeIf { it in APP_PAGES }
+        clearHistoryOnAppReturn = !keepHistory
+        externalBar.visibility = View.GONE
+        externalNav.visibility = View.GONE
+        webView.stopLoading()
+        loadApp()
+    }
+
+    private fun openPendingPage() {
+        val page = pendingPage ?: return
+        pendingPage = null
+        if (page == "todo") return
+        webView.evaluateJavascript(
+            "if(window.__adhdGoto) window.__adhdGoto('$page')",
+            null
+        )
+    }
+
+    private fun deliverPendingSession() {
+        val kind = pendingSession ?: return
+        pendingSession = null
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm?.cancel("session:$kind".hashCode())
+        webView.evaluateJavascript(
+            "if(window.__adhdSessionDone) window.__adhdSessionDone('$kind')",
+            null
+        )
+    }
+
+    private fun takeSessionIntent(i: Intent?) {
+        val kind = i?.getStringExtra(EXTRA_SESSION)?.takeIf { it == "rest" || it == "focus" } ?: return
+        i.removeExtra(EXTRA_SESSION)
+        pendingSession = kind
+        if (!::webView.isInitialized) return
+        if (isExternalPage()) {
+            if (kind == "rest") {
+                webView.url?.takeIf { isExternalUrl(it) }?.let { Prefs.setRestReturnUrl(this, it) }
+                Prefs.setRestHistoryHeld(this, true)
+                returnToApp("rest", keepHistory = true)
+            } else {
+                returnToApp("pomodoro")
+            }
+        } else if (!webView.url.isNullOrBlank()) {
+            deliverPendingSession()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeSessionIntent(intent)
+    }
+
+    /** 从 Cookie 中提取访问令牌交给原生 WS（登录在 H5 完成，token 在 httpOnly Cookie）。 */
+    private fun syncAuthFromCookie() {
+        val cookie = CookieManager.getInstance().getCookie(baseUrl()) ?: return
+        cookie.split(";").map { it.trim() }.firstOrNull { it.startsWith("adhd_token=") }
+            ?.removePrefix("adhd_token=")?.let { token ->
+                if (token.isNotBlank()) {
+                    Prefs.setToken(this, token)
+                    WsClient.ensureConnected(this)
+                }
+            }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Prefs.getToken(this) != null) {
+            OverlayService.ensureRunning(this)
+            WsClient.ensureConnected(this)
+        }
+        handleIntent(intent)
+        takeSessionIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        if (i?.getStringExtra(EXTRA_GOTO) == EXTRA_GOTO_TODO) {
+            webView.evaluateJavascript(
+                "window.location.hash='#todo'; if(window.__adhdGotoTodo) window.__adhdGotoTodo();", null
+            )
+        }
+    }
+
+    fun openPermissionGuide() {
+        startActivity(Intent(this, PermissionGuideActivity::class.java))
+    }
+
+    override fun onDestroy() {
+        WsClient.setEventListener { _, _ -> }
+        super.onDestroy()
+    }
+}

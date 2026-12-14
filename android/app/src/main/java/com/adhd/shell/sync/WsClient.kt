@@ -1,0 +1,135 @@
+package com.adhd.shell.sync
+
+import android.content.Context
+import android.util.Log
+import com.adhd.shell.BuildConfig
+import com.adhd.shell.reminder.ReminderEngine
+import com.adhd.shell.reminder.ReminderRequest
+import com.adhd.shell.util.Prefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.coroutines.resume
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * 与服务端 /ws 的长连接：接收任务变更与提醒推送。
+ * - 心跳 ping/pong、断线指数退避重连（呼应方案「长连接为主 + 本地缓存兜底」）
+ * - reminder 事件 → ReminderEngine；task_updated → 通知 WebView 刷新
+ */
+object WsClient {
+    private const val TAG = "WsClient"
+    private val client = OkHttpClient.Builder()
+        .pingInterval(25, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS) // WS 长连接不因空闲断开
+        .build()
+
+    private var ws: WebSocket? = null
+    private var job: Job? = null
+    private var retry = 0
+    @Volatile private var stopped = true
+    private var onEvent: ((String, JSONObject) -> Unit)? = null
+
+    fun ensureConnected(ctx: Context) {
+        if (job?.isActive == true) return
+        stopped = false
+        retry = 0
+        job = CoroutineScope(Dispatchers.IO).launch { loop(ctx) }
+    }
+
+    fun setEventListener(listener: (event: String, payload: JSONObject) -> Unit) {
+        onEvent = listener
+    }
+
+    fun disconnect() {
+        stopped = true
+        ws?.cancel()
+        job?.cancel()
+    }
+
+    private suspend fun loop(ctx: Context) {
+        while (!stopped) {
+            val token = Prefs.getToken(ctx)
+            if (token.isNullOrBlank()) {
+                Log.d(TAG, "no token, skip connect")
+                delay(3000)
+                continue
+            }
+            // http->ws / https->wss（Kotlin replace 是字面替换，不是正则）
+            val base = Prefs.getServer(ctx, BuildConfig.SERVER_BASE_URL)
+                .replace("https://", "wss://")
+                .replace("http://", "ws://")
+            val url = "$base/ws?token=$token"
+            Log.d(TAG, "connecting $url")
+            val req = Request.Builder().url(url).build()
+            val connected = kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+                val listener = object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        retry = 0
+                        if (cont.isActive) cont.resume(true) {}
+                    }
+                    override fun onMessage(webSocket: WebSocket, text: String) = handleMessage(ctx, text)
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        Log.w(TAG, "ws failure: ${t.message}")
+                        ws = null
+                        if (cont.isActive) cont.resume(false) {}
+                    }
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        Log.d(TAG, "ws closed: $code")
+                        ws = null
+                    }
+                }
+                ws = client.newWebSocket(req, listener)
+                cont.invokeOnCancellation { runCatching { webSocketCancel() } }
+            }
+            if (connected) {
+                // 连接期间由 listener 驱动；这里等待直到被取消
+                while (!stopped && ws != null) delay(1000)
+            }
+            ws = null
+            if (!stopped) {
+                val backoff = minOf(1000L * (1 shl retry.coerceAtMost(5)), 30_000L)
+                retry++
+                delay(backoff)
+            }
+        }
+    }
+
+    private fun webSocketCancel() { ws?.cancel() }
+
+    private fun handleMessage(ctx: Context, text: String) {
+        try {
+            val msg = JSONObject(text)
+            val event = msg.optString("event", "")
+            val payload = msg.optJSONObject("payload") ?: JSONObject()
+            onEvent?.invoke(event, payload)
+            when (event) {
+                "reminder" -> ReminderEngine.handle(
+                    ctx,
+                    ReminderRequest(
+                        id = payload.optString("id", "ws-${System.currentTimeMillis()}"),
+                        title = "任务提醒",
+                        body = payload.optString("content", "该看看待办啦"),
+                        taskId = payload.optInt("task_id", -1).takeIf { it > 0 },
+                        strong = true,
+                        snoozeCount = payload.optInt("snooze_count", 0),
+                    ),
+                )
+                "task_updated", "task_deleted" -> {
+                    // H5 有自己的 WS 与同步；原生层只需在收到时确保悬浮服务在
+                    onEvent?.invoke("refresh_hint", payload)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "bad ws message: ${e.message}")
+        }
+    }
+}

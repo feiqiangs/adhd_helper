@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">专注一下</string>
+    <string name="external_back">返回应用</string>
+    <string name="external_page_back">返回</string>
+    <string name="nav_todo">待办</string>
+    <string name="nav_pomodoro">番茄</string>
+    <string name="nav_rest">休息</string>
+    <string name="nav_history">历史</string>
+    <string name="nav_milestone">里程碑</string>
+    <string name="channel_reminder_name">任务提醒</string>
+    <string name="channel_reminder_desc">到点提醒你回到待办，支持锁屏全屏显示</string>
+    <string name="channel_overlay_name">悬浮窗服务</string>
+    <string name="channel_overlay_desc">保持悬浮提醒常驻（本频道不发出声音）</string>
+
+    <string name="permission_guide_title">开启强提醒所需权限</string>
+    <string name="permission_overlay">悬浮窗权限</string>
+    <string name="permission_overlay_desc">让提醒卡片浮在微信、抖音之上，点一下就能回到待办</string>
+    <string name="permission_notification">通知权限</string>
+    <string name="permission_notification_desc">用于锁屏提醒和状态通知</string>
+    <string name="permission_alarm">精确闹钟</string>
+    <string name="permission_alarm_desc">保证提醒准时响，不被系统省电策略延后</string>
+    <string name="permission_battery">电池优化白名单</string>
+    <string name="permission_battery_desc">小米上报后系统会杀后台，加白名单才能常驻</string>
+    <string name="permission_autostart">自启动权限（小米）</string>
+    <string name="permission_autostart_desc">在「应用设置 → 自启动」中打开，重启后提醒不丢失</string>
+    <string name="permission_done">完成设置，进入应用</string>
+
+    <string name="alarm_title">该回到待办啦</string>
+    <string name="alarm_action_goto">查看待办</string>
+    <string name="alarm_action_snooze">推迟10分钟</string>
+    <string name="alarm_action_dismiss">知道了</string>
+
+    <string name="overlay_click_hint">点开回到待办</string>
+    <string name="overlay_focus_hint">专注中，提醒已顺延</string>
+</resources>

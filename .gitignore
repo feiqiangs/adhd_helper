@@ -1,0 +1,29 @@
+# 真实密钥与环境配置（只提交 .env.example）
+.env
+
+# 虚拟环境
+.venv/
+venv/
+
+# 数据库与备份
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.bak
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# IDE / 系统
+.DS_Store
+.idea/
+.vscode/
+
+# Android 本地路径与编译产物
+android/local.properties
+android/.gradle/
+android/**/build/
+*.apk
+*.aab

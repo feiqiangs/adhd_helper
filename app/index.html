@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#6d5efc">
+  <title>专注一下 · ADHD 任务与注意力管理</title>
+  <link rel="stylesheet" href="/static/css/style.css?v=11">
+</head>
+<body>
+  <!-- 登录视图 -->
+  <div id="login-view" class="login-view">
+    <div class="login-card">
+      <div class="brand-mark">专</div>
+      <h1>专注一下</h1>
+      <p class="login-sub">把大事拆小，一次只做一件事</p>
+      <form id="login-form">
+        <input id="login-user" type="text" placeholder="用户名" autocomplete="username" required>
+        <input id="login-pass" type="password" placeholder="密码" autocomplete="current-password" required>
+        <div id="login-error" class="form-error"></div>
+        <button type="submit" class="btn-primary" id="login-submit">登录</button>
+      </form>
+      <div class="login-toggle">
+        还没有账号？<a href="#" id="to-register">注册</a>
+      </div>
+      <p class="login-hint">任务由电脑上的 AI 助手创建，这里负责查看与打卡</p>
+      <button type="button" id="native-permissions" class="btn-ghost hidden" style="margin-top:12px;width:100%">设置强提醒权限</button>
+    </div>
+  </div>
+
+  <!-- 主应用 -->
+  <div id="app-view" class="app-view hidden">
+    <header class="topbar">
+      <div class="topbar-title" id="topbar-title">待办</div>
+      <div class="topbar-actions">
+        <button id="sync-btn" class="icon-btn" title="刷新" aria-label="刷新">
+          <svg viewBox="0 0 24 24"><path d="M17.65 6.35A8 8 0 1 0 20 12h-2a6 6 0 1 1-1.76-4.24L13 11h7V4l-2.35 2.35z"/></svg>
+        </button>
+        <span id="sync-status" class="sync-status"></span>
+      </div>
+    </header>
+
+    <main id="page-container" class="page-container">
+      <!-- 待办页 -->
+      <section id="page-todo" class="page active">
+        <div class="todo-intro" id="todo-intro">今天，先做好眼前的这一件就够了。</div>
+        <div id="todo-list" class="todo-list"></div>
+        <div id="todo-empty" class="empty-state hidden">
+          <div class="empty-icon">🌱</div>
+          <p>还没有任务</p>
+          <span>去电脑上的 AI 助手处发布任务，它会自动拆解到这里</span>
+        </div>
+      </section>
+
+      <!-- 番茄页 -->
+      <section id="page-pomodoro" class="page">
+        <div class="timer-wrap">
+          <div class="timer-mode" id="timer-mode">专注时间</div>
+          <div class="timer-ring">
+            <svg viewBox="0 0 220 220">
+              <circle class="ring-bg" cx="110" cy="110" r="100"></circle>
+              <circle class="ring-fg" id="ring-fg" cx="110" cy="110" r="100"></circle>
+            </svg>
+            <div class="timer-display">
+              <div class="timer-time" id="timer-time">--:--</div>
+              <div class="timer-sub" id="timer-sub">选择时长</div>
+            </div>
+          </div>
+          <div class="dur-row" id="focus-durs">
+            <button type="button" class="dur-chip" data-min="10">10分钟</button>
+            <button type="button" class="dur-chip" data-min="25">25分钟</button>
+            <button type="button" class="dur-chip" data-min="45">45分钟</button>
+          </div>
+          <div class="dur-custom">
+            <input id="focus-custom" type="number" inputmode="numeric" min="1" max="180" placeholder="自定义分钟">
+            <button type="button" class="dur-go" id="focus-custom-go">开始</button>
+          </div>
+          <button type="button" class="btn-ghost session-stop hidden" id="focus-stop">停止</button>
+          <p class="timer-note">点按时长就开始。离开这个页面也会在后台计到点。专注期间其它提醒会先记下，结束后再出现</p>
+        </div>
+        <button type="button" class="cheer-marquee" id="cheer-marquee" aria-label="编辑鼓励的话">
+          <span class="cheer-track" id="cheer-track"></span>
+        </button>
+      </section>
+
+      <section id="page-cheers" class="page">
+        <p class="cheer-edit-note">这些话会在番茄页下面轮流出现。改完点保存，回到番茄。</p>
+        <div id="cheer-list" class="cheer-list"></div>
+        <div class="cheer-edit-bar">
+          <form id="cheer-form" class="cheer-form">
+            <input id="cheer-input" type="text" maxlength="40" placeholder="写一句鼓励的话" autocomplete="off">
+            <button type="submit" class="btn-primary">添加</button>
+          </form>
+          <button type="button" class="btn-primary" id="cheer-save">保存</button>
+        </div>
+      </section>
+
+      <!-- 休息页 -->
+      <section id="page-rest" class="page">
+        <div class="rest-wrap" id="rest-wrap">
+          <div class="rest-head">
+            <h2>休息区</h2>
+            <p id="rest-status">累了就歇一会，时间到了提醒你回来</p>
+          </div>
+          <div class="rest-timer" id="rest-timer">选择时长</div>
+          <div class="dur-row" id="rest-durs">
+            <button type="button" class="dur-chip" data-min="1">1分钟</button>
+            <button type="button" class="dur-chip" data-min="5">5分钟</button>
+            <button type="button" class="dur-chip" data-min="10">10分钟</button>
+          </div>
+          <div class="dur-custom">
+            <input id="rest-custom" type="number" inputmode="numeric" min="1" max="180" placeholder="自定义分钟">
+            <button type="button" class="dur-go" id="rest-custom-go">开始</button>
+          </div>
+          <button type="button" class="btn-ghost session-stop hidden" id="rest-stop">停止</button>
+          <div class="rest-sites">
+            <div class="rest-site-title">逛一逛（到点会提醒你回来）</div>
+            <div class="rest-site-grid" id="rest-site-grid"></div>
+            <form id="rest-site-form" class="rest-site-form">
+              <input id="rest-site-url" type="text" inputmode="url" placeholder="输入网址，如 bilibili.com" autocomplete="off">
+              <button type="submit" class="btn-primary">添加</button>
+            </form>
+          </div>
+          <button class="btn-primary back-focus" id="back-to-focus">切回专注区 →</button>
+          <p class="rest-note">夜间（23:00–06:00）休息区会置灰，早点休息</p>
+        </div>
+        <div class="rest-blocked hidden" id="rest-blocked">
+          <div class="empty-icon">🌙</div>
+          <p>该休息啦</p>
+          <span>夜深了，休息区已关闭，明天再来</span>
+        </div>
+      </section>
+
+      <!-- 历史页 -->
+      <section id="page-history" class="page">
+        <div class="seg-control" id="history-seg">
+          <button class="seg active" data-days="1">今天</button>
+          <button class="seg" data-days="7">最近一周</button>
+        </div>
+        <h3 class="section-label">已完成</h3>
+        <div id="history-completed" class="history-list"></div>
+        <h3 class="section-label">专注记录</h3>
+        <div id="history-focus" class="history-list"></div>
+        <h3 class="section-label">休息记录</h3>
+        <div id="history-rest" class="history-list"></div>
+        <button type="button" class="btn-ghost history-clear" id="clear-local-history">清除本地历史缓存</button>
+        <p class="timer-note">专注和休息的计时只存在这台手机上，最多保留 4 周</p>
+      </section>
+
+      <!-- 里程碑页 -->
+      <section id="page-milestone" class="page">
+        <div id="praise-banner" class="praise-banner hidden">
+          <div class="praise-emoji">👍</div>
+          <div class="praise-text" id="praise-text"></div>
+        </div>
+        <div class="stat-section">
+          <div class="stat-section-title">累计专栏</div>
+          <div class="stat-grid" id="stat-totals"></div>
+        </div>
+        <div class="stat-section">
+          <div class="stat-section-title">统计专栏</div>
+          <div id="stat-compare"></div>
+        </div>
+        <div class="milestone-note">所有对比都是「和过去的自己比」，不问别人，只看进步。</div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" id="bottom-nav">
+      <button class="nav-item active" data-page="todo">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>待办</span>
+      </button>
+      <button class="nav-item" data-page="pomodoro">
+        <svg viewBox="0 0 24 24"><path d="M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/></svg><span>番茄</span>
+      </button>
+      <button class="nav-item" data-page="rest">
+        <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><span>休息</span>
+      </button>
+      <button class="nav-item" data-page="history">
+        <svg viewBox="0 0 24 24"><path d="M12 8v4l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4"/></svg><span>历史</span>
+      </button>
+      <button class="nav-item" data-page="milestone">
+        <svg viewBox="0 0 24 24"><path d="M4 18h16M6 15l4-5 3 3 5-7"/></svg><span>里程碑</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 任务详情弹层 -->
+  <div id="task-sheet" class="sheet hidden">
+    <div class="sheet-backdrop" data-close-sheet></div>
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <button class="sheet-close" data-close-sheet>×</button>
+      <div id="task-detail"></div>
+    </div>
+  </div>
+
+  <!-- 提醒弹窗 -->
+  <div id="reminder-popup" class="reminder-popup hidden">
+    <div class="reminder-card">
+      <div class="reminder-ico">⏰</div>
+      <div class="reminder-content" id="reminder-content"></div>
+      <div class="reminder-actions">
+        <button class="btn-ghost" id="reminder-dismiss">忽略</button>
+        <button class="btn-primary" id="reminder-goto">查看待办</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/js/native.js?v=3"></script>
+  <script src="/static/js/api.js?v=7"></script>
+  <script src="/static/js/store.js?v=3"></script>
+  <script src="/static/js/ws.js?v=5"></script>
+  <script src="/static/js/timer.js"></script>
+  <script src="/static/js/app.js?v=12"></script>
+</body>
+</html>

@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:orientation="vertical">
+
+    <!-- 目标 SDK 35 会把内容画进状态栏，这条栏必须落在状态栏下面，否则点击被系统吃掉。 -->
+    <LinearLayout
+        android:id="@+id/external_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/brand"
+        android:elevation="8dp"
+        android:gravity="center_vertical"
+        android:minHeight="52dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/external_page_back"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minWidth="72dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="12dp"
+            android:text="@string/external_page_back"
+            android:textColor="@color/white"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/external_host"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:textColor="#E6E4FF"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/external_back"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="16dp"
+            android:text="@string/external_back"
+            android:textColor="@color/white"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <WebView
+            android:id="@+id/webview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="top"
+            android:indeterminate="false"
+            android:max="100"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- 外链把 H5 整页换掉了，底部五个入口用原生栏留在网页下面。 -->
+    <LinearLayout
+        android:id="@+id/external_nav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_external_nav"
+        android:elevation="8dp"
+        android:orientation="horizontal"
+        android:paddingTop="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            style="@style/ExternalNavItem"
+            android:tag="todo"
+            android:contentDescription="@string/nav_todo">
+            <ImageView style="@style/ExternalNavIcon" android:src="@drawable/ic_nav_todo" />
+            <TextView style="@style/ExternalNavLabel" android:text="@string/nav_todo" />
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/ExternalNavItem"
+            android:tag="pomodoro"
+            android:contentDescription="@string/nav_pomodoro">
+            <ImageView style="@style/ExternalNavIcon" android:src="@drawable/ic_nav_pomodoro" />
+            <TextView style="@style/ExternalNavLabel" android:text="@string/nav_pomodoro" />
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/ExternalNavItem"
+            android:tag="rest"
+            android:contentDescription="@string/nav_rest">
+            <ImageView style="@style/ExternalNavIcon" android:src="@drawable/ic_nav_rest" />
+            <TextView style="@style/ExternalNavLabel" android:text="@string/nav_rest" />
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/ExternalNavItem"
+            android:tag="history"
+            android:contentDescription="@string/nav_history">
+            <ImageView style="@style/ExternalNavIcon" android:src="@drawable/ic_nav_history" />
+            <TextView style="@style/ExternalNavLabel" android:text="@string/nav_history" />
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/ExternalNavItem"
+            android:tag="milestone"
+            android:contentDescription="@string/nav_milestone">
+            <ImageView style="@style/ExternalNavIcon" android:src="@drawable/ic_nav_milestone" />
+            <TextView style="@style/ExternalNavLabel" android:text="@string/nav_milestone" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

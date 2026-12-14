@@ -1,0 +1,1072 @@
+/**
+ * 应用主控：视图路由、页面渲染、交互、同步编排。
+ */
+(function (global) {
+  'use strict';
+
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
+
+  const state = {
+    tasks: [],
+    version: -1,
+    settings: null,
+    stats: null,
+    ws: null,
+    currentTaskId: null,
+    selectedTag: '',
+    page: 'todo',
+    shownNudgeId: 0,
+    restSites: null,
+    focusMin: 25,
+    restMin: 10,
+    historyDays: 7,
+  };
+
+  const QUICK_TAGS = ['顺利做完', '卡了但完成了', '拆得不错', '再来一次'];
+
+  const STATUS_LABEL = {
+    pending: '', reviewing: '审核中', done: '已完成', rejected: '未完成', invalid: '已失效',
+  };
+
+  // ---------- toast ----------
+  let toastTimer;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+  }
+
+  // ---------- 认证 ----------
+  async function checkAuth() {
+    try {
+      await API.me();
+      enterApp();
+    } catch {
+      $('#login-view').classList.remove('hidden');
+      $('#app-view').classList.add('hidden');
+    }
+  }
+
+  function enterApp() {
+    $('#login-view').classList.add('hidden');
+    $('#app-view').classList.remove('hidden');
+    loadSettings().then(() => {
+      resumeActiveSession();
+      refreshAll();
+      connectWS();
+      reportZone(state.page);
+      replayQueue();
+      maybeSyncDaily();
+    });
+  }
+
+  async function loadSettings() {
+    try {
+      state.settings = await API.getSettings();
+      state.focusMin = state.settings.focus_minutes || 25;
+      state.restMin = state.settings.rest_minutes || 10;
+      state.restSites = Array.isArray(state.settings.rest_sites) ? state.settings.rest_sites : [];
+      renderRestSites();
+    } catch {}
+    // 计时器在 initTimers() 中按 state.focusMin/restMin 初始化
+  }
+
+  // ---------- 同步 ----------
+  async function refreshAll() {
+    // 打开应用时拉全量，避免本地缓存被写成空列表后，版本号却已经是最新、再也补不回来
+    await Promise.allSettled([syncTasks(true), loadStats(), renderHistory(), checkRestAvailability()]);
+  }
+
+  async function syncTasks(force = false) {
+    setSyncStatus('同步中');
+    $('#sync-btn').classList.add('spinning');
+    try {
+      // 版本一致时服务端会省略列表，tasks 是空数组，表示「没变化」而不是「没有任务」。
+      // 手动刷新要传 -1 才会拿到全量，不能把那份空数组写进界面。
+      const data = await API.syncTasks(force ? -1 : state.version);
+      if (data.changed) {
+        state.tasks = data.tasks;
+        state.version = data.version;
+        Store.replaceTasks(data.version, data.tasks);
+      } else {
+        state.version = data.version;
+      }
+      renderTodo();
+      setSyncStatus('已同步');
+    } catch (e) {
+      // 离线：读本地缓存
+      state.tasks = Store.getTasks();
+      state.version = Store.getVersion();
+      renderTodo();
+      setSyncStatus(e instanceof API.OfflineError ? '离线' : '同步失败');
+    } finally {
+      $('#sync-btn').classList.remove('spinning');
+    }
+  }
+
+  function setSyncStatus(text) { $('#sync-status').textContent = text; }
+
+  // ---------- 待办渲染 ----------
+  function renderTodo() {
+    const list = $('#todo-list');
+    const empty = $('#todo-empty');
+    const active = state.tasks.filter((t) => !t.deleted && ['pending', 'reviewing', 'rejected'].includes(t.status));
+    if (!active.length) {
+      list.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+    const recommended = active.filter((t) => t.recommended);
+    const intro = $('#todo-intro');
+    if (recommended.length) {
+      intro.textContent = recommended.length === 1
+        ? '今天，先做好这一件就够了。其他任务可以先不管。'
+        : '今天聚焦这两件，做完就是胜利。';
+    } else {
+      intro.textContent = '看看今天要做什么，一次专注一件就好。';
+    }
+    list.innerHTML = active.map((t) => taskCardHtml(t)).join('');
+  }
+
+  function taskCardHtml(t) {
+    const badge = t.recommended ? '<span class="rec-badge">今日聚焦</span>' : '';
+    const status = STATUS_LABEL[t.status]
+      ? `<span class="status-badge status-${t.status}">${STATUS_LABEL[t.status]}</span>` : '';
+    const desc = t.description ? `<div class="task-desc">${esc(t.description)}</div>` : '';
+    const reject = t.status === 'rejected' && t.reject_reason
+      ? `<div class="reject-note">${esc(t.reject_reason)}</div>` : '';
+    const due = t.due_at ? `<span>截止 ${fmtDate(t.due_at)}</span>` : '';
+    return `<div class="task-card ${t.recommended ? 'recommended' : ''}" data-id="${t.id}">
+      <div class="task-top">${badge}${status}</div>
+      <div class="task-title">${esc(t.title)}</div>
+      ${desc}${reject}
+      <div class="task-meta">${due}<span>点开查看详情</span></div>
+    </div>`;
+  }
+
+  // ---------- 任务详情弹层 ----------
+  function openTaskSheet(id) {
+    const t = state.tasks.find((x) => x.id === id);
+    if (!t) return;
+    state.currentTaskId = id;
+    state.selectedTag = '';
+    const status = STATUS_LABEL[t.status]
+      ? `<span class="status-badge status-${t.status}">${STATUS_LABEL[t.status]}</span>` : '';
+    const reject = t.status === 'rejected' && t.reject_reason
+      ? `<div class="reject-note">${esc(t.reject_reason)}</div>` : '';
+    const feedback = t.completion_feedback
+      ? `<div class="sheet-feedback">你的反馈：${esc(t.completion_feedback)}</div>` : '';
+    $('#task-detail').innerHTML = `
+      <div class="sheet-title">${esc(t.title)} ${status}</div>
+      ${t.description ? `<div class="sheet-desc">${esc(t.description)}</div>` : ''}
+      ${reject}${feedback}
+      <div style="font-size:13px;color:var(--ink-soft);margin-bottom:6px">完成反馈（一句话就好，可语音转文字）</div>
+      <div class="feedback-tags">
+        ${QUICK_TAGS.map((tag) => `<button class="feedback-tag" data-tag="${tag}">${tag}</button>`).join('')}
+      </div>
+      <input id="feedback-input" type="text" maxlength="200" placeholder="也可以自己写一句…">
+      <div class="sheet-actions">
+        <button class="btn-primary action-complete" id="act-complete">✓ 已完成</button>
+        <button class="btn-secondary action-postpone" id="act-postpone">推迟一下</button>
+        <button class="action-not-done" id="act-notdone">这次没完成（诚实记录）</button>
+      </div>`;
+
+    $$('.feedback-tag').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedTag = state.selectedTag === btn.dataset.tag ? '' : btn.dataset.tag;
+        $$('.feedback-tag').forEach((b) => b.classList.toggle('selected', b.dataset.tag === state.selectedTag));
+      });
+    });
+    $('#act-complete').addEventListener('click', () => doAction('complete'));
+    $('#act-postpone').addEventListener('click', () => doAction('postpone'));
+    $('#act-notdone').addEventListener('click', () => doAction('notDone'));
+    $('#task-sheet').classList.remove('hidden');
+  }
+
+  function closeSheet() { $('#task-sheet').classList.add('hidden'); }
+
+  async function doAction(action) {
+    const id = state.currentTaskId;
+    if (!id) return;
+    const inputVal = ($('#feedback-input') && $('#feedback-input').value) || '';
+    const text = inputVal || state.selectedTag;
+    if (action === 'complete') recordDaily('completed', 1);
+    else if (action === 'postpone') recordDaily('postponed', 1);
+    try {
+      if (action === 'complete') await API.complete(id, text, state.selectedTag);
+      else if (action === 'postpone') await API.postpone(id, text || '想晚点再做');
+      else await API.notDone(id);
+      closeSheet();
+      toast(action === 'complete' ? '已提交完成，等 AI 核验 ✓' : action === 'postpone' ? '已推迟，理由已记录' : '已记录，没关系');
+      await syncTasks();
+    } catch (e) {
+      // 失败入队，不丢操作
+      Store.enqueue({ action, taskId: id, text, tag: state.selectedTag });
+      closeSheet();
+      toast('已离线保存，恢复后自动同步');
+      // 本地乐观反馈
+      const patch = action === 'complete' ? { status: 'reviewing' } : {};
+      Store.patchTask(id, patch);
+      await syncTasks();
+    }
+  }
+
+  async function replayQueue() {
+    const q = Store.getQueue();
+    if (!q.length) return;
+    for (const op of q) {
+      try {
+        if (op.action === 'complete') await API.complete(op.taskId, op.text, op.tag);
+        else if (op.action === 'postpone') await API.postpone(op.taskId, op.text);
+        else await API.notDone(op.taskId);
+        Store.dequeue(op.ts);
+      } catch { break; } // 仍离线，下次再试
+    }
+    await syncTasks();
+  }
+
+  // ---------- 统计 / 里程碑 ----------
+  // 数字在手机上按「作息日」累计。一天最多把有变化的日统计同步两次，两次之间至少隔 12 小时。
+  const SYNC_GAP_MS = 12 * 60 * 60 * 1000;
+  let dailySyncing = null;
+
+  function dayStartSetting() {
+    return (state.settings && state.settings.day_start) || '04:00';
+  }
+
+  function dayKey(date, dayStart) {
+    const [h, m] = String(dayStart || '04:00').split(':').map(Number);
+    const d = new Date(date.getTime());
+    if (d.getHours() * 60 + d.getMinutes() < h * 60 + (m || 0)) d.setDate(d.getDate() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function shiftDayKey(key, delta) {
+    const [y, m, d] = key.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + delta);
+    return dayKey(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 12, 0, 0), '00:00');
+  }
+
+  function emptyDay() {
+    return { focus: 0, rest: 0, completed: 0, postponed: 0, updatedAt: 0, syncedAt: 0 };
+  }
+
+  function loadLedger() {
+    const stats = Store.getDailyStats();
+    stats.days = stats.days || {};
+    stats.sessions = stats.sessions || [];
+    stats.sync = stats.sync || { day: '', count: 0, lastAt: 0 };
+    const today = dayKey(new Date(), dayStartSetting());
+    const keep = shiftDayKey(today, -28);
+    const cutoff = Date.now() - 28 * 24 * 60 * 60 * 1000;
+    let changed = false;
+    Object.keys(stats.days).forEach((key) => {
+      if (key < keep) { delete stats.days[key]; changed = true; }
+    });
+    const kept = stats.sessions.filter((s) => (s.at || 0) >= cutoff);
+    if (kept.length !== stats.sessions.length) changed = true;
+    stats.sessions = kept;
+    if (changed) Store.saveDailyStats(stats);
+    return stats;
+  }
+
+  function sumDays(days, endKey, count) {
+    const total = emptyDay();
+    for (let i = 0; i < count; i++) {
+      const row = days[shiftDayKey(endKey, -i)];
+      if (!row) continue;
+      total.focus += row.focus || 0;
+      total.rest += row.rest || 0;
+      total.completed += row.completed || 0;
+      total.postponed += row.postponed || 0;
+    }
+    return total;
+  }
+
+  function localSummary() {
+    const ledger = loadLedger();
+    const today = dayKey(new Date(), dayStartSetting());
+    const current = ledger.days[today] || emptyDay();
+    const yesterday = ledger.days[shiftDayKey(today, -1)] || emptyDay();
+    const week = sumDays(ledger.days, today, 7);
+    const prevWeek = sumDays(ledger.days, shiftDayKey(today, -7), 7);
+    return { today: current, yesterday, week, prevWeek };
+  }
+
+  function recordDaily(field, amount) {
+    const n = Math.round(Number(amount) || 0);
+    if (n <= 0) return;
+    const ledger = loadLedger();
+    const key = dayKey(new Date(), dayStartSetting());
+    const row = ledger.days[key] || emptyDay();
+    row[field] = (row[field] || 0) + n;
+    row.updatedAt = Date.now();
+    ledger.days[key] = row;
+    Store.saveDailyStats(ledger);
+    if (state.page === 'milestone') renderMilestone();
+  }
+
+  function deltaPhrase(n, unit) {
+    if (n > 0) return { cls: 'delta-up', text: `↑ ${n} ${unit}` };
+    if (n < 0) return { cls: 'delta-down', text: `↓ ${Math.abs(n)} ${unit}` };
+    return { cls: 'delta-flat', text: '持平' };
+  }
+
+  function compareBlock(title, current, baseline) {
+    const rows = [
+      ['完成数', current.completed - baseline.completed, '件'],
+      ['专注时间', current.focus - baseline.focus, '分钟'],
+      ['休息时间', current.rest - baseline.rest, '分钟'],
+      ['推迟', current.postponed - baseline.postponed, '次'],
+    ];
+    return `<div class="compare-title">${title}</div><div class="compare-list">${rows.map(([label, n, unit]) => {
+      const d = deltaPhrase(n, unit);
+      return `<div class="compare-row"><div class="compare-k">${label}</div><div class="${d.cls}">${d.text}</div></div>`;
+    }).join('')}</div>`;
+  }
+
+  async function loadStats() {
+    renderMilestone();
+    await maybeSyncDaily();
+    renderMilestone();
+  }
+
+  function renderMilestone() {
+    const box = $('#stat-totals');
+    if (!box) return;
+    const s = localSummary();
+    const card = (value, unit, label) =>
+      `<div class="stat-card"><div class="sc-val">${value}<span class="sc-unit"> ${unit}</span></div><div class="sc-label">${label}</div></div>`;
+    box.innerHTML = [
+      card(s.today.focus, '分', '今日专注'),
+      card(s.today.completed, '件', '今日完成'),
+      card(s.today.rest, '分', '今日休息'),
+      card(s.today.postponed, '次', '今日推迟'),
+      card(s.week.focus, '分', '本周专注'),
+      card(s.week.completed, '件', '本周完成'),
+      card(s.week.rest, '分', '本周休息'),
+      card(s.week.postponed, '次', '本周推迟'),
+    ].join('');
+    const compare = $('#stat-compare');
+    if (compare) {
+      compare.innerHTML = compareBlock('相比昨天', s.today, s.yesterday)
+        + compareBlock('相比上周', s.week, s.prevWeek);
+    }
+    const praise = $('#praise-banner');
+    const improved = s.week.completed > s.prevWeek.completed || s.week.focus > s.prevWeek.focus;
+    if (praise) {
+      if (improved && (s.week.completed > 0 || s.week.focus > 0)) {
+        $('#praise-text').textContent = '比上周的自己又进了一步，很棒。';
+        praise.classList.remove('hidden');
+      } else {
+        praise.classList.add('hidden');
+      }
+    }
+  }
+
+  function bucketTime(iso, field, minutes, into) {
+    if (!iso || minutes <= 0) return;
+    const when = new Date(iso);
+    if (isNaN(when)) return;
+    const key = dayKey(when, dayStartSetting());
+    const row = into[key] || emptyDay();
+    row[field] += minutes;
+    row.updatedAt = Date.now();
+    into[key] = row;
+  }
+
+  async function seedLedger(ledger) {
+    if (ledger.backfilled) return ledger;
+    try {
+      const [hist, logs] = await Promise.all([
+        API.history(21),
+        API.operationLogs(500),
+      ]);
+      const seeded = {};
+      (hist.focus_sessions || []).forEach((x) => {
+        const minutes = Math.round((x.duration_s || 0) / 60);
+        if (x.kind === 'rest') bucketTime(x.ended_at, 'rest', minutes, seeded);
+        else bucketTime(x.ended_at, 'focus', minutes, seeded);
+      });
+      (hist.completed || []).forEach((t) => bucketTime(t.completed_at, 'completed', 1, seeded));
+      (logs || []).forEach((log) => {
+        if (log.action === 'postpone') bucketTime(log.created_at, 'postponed', 1, seeded);
+      });
+      Object.keys(seeded).forEach((key) => {
+        if (!ledger.days[key]) ledger.days[key] = seeded[key];
+      });
+      ledger.backfilled = true;
+      Store.saveDailyStats(ledger);
+    } catch {}
+    return loadLedger();
+  }
+
+  function dirtyPayload(ledger) {
+    return Object.keys(ledger.days).sort().slice(-21).map((day) => {
+      const row = ledger.days[day];
+      const active = (row.focus || 0) + (row.rest || 0) + (row.completed || 0) + (row.postponed || 0) > 0;
+      const dirty = !row.syncedAt || row.updatedAt > row.syncedAt;
+      if (!active || !dirty) return null;
+      return {
+        day,
+        focus_minutes: row.focus || 0,
+        rest_minutes: row.rest || 0,
+        completed: row.completed || 0,
+        postponed: row.postponed || 0,
+      };
+    }).filter(Boolean);
+  }
+
+  async function maybeSyncDaily() {
+    if (dailySyncing) return dailySyncing;
+    dailySyncing = (async () => {
+      let ledger = await seedLedger(loadLedger());
+      const today = dayKey(new Date(), dayStartSetting());
+      const sync = ledger.sync.day === today ? ledger.sync : { day: today, count: 0, lastAt: 0 };
+      const due = sync.count === 0 || (sync.count < 2 && Date.now() - sync.lastAt >= SYNC_GAP_MS);
+      if (!due) {
+        ledger.sync = sync;
+        Store.saveDailyStats(ledger);
+        return;
+      }
+      const days = dirtyPayload(ledger);
+      if (!days.length) {
+        ledger.sync = sync;
+        Store.saveDailyStats(ledger);
+        return;
+      }
+      await API.putDailyStats(days);
+      const savedAt = Date.now();
+      ledger = loadLedger();
+      days.forEach((d) => {
+        if (ledger.days[d.day]) ledger.days[d.day].syncedAt = savedAt;
+      });
+      ledger.sync = { day: today, count: sync.count + 1, lastAt: savedAt };
+      Store.saveDailyStats(ledger);
+    })().catch(() => {}).finally(() => { dailySyncing = null; });
+    return dailySyncing;
+  }
+
+  // ---------- 历史 ----------
+  async function renderHistory() {
+    try {
+      const data = await API.history(state.historyDays);
+      const completed = $('#history-completed');
+      completed.innerHTML = data.completed.length
+        ? data.completed.map((t) => `<div class="history-item">
+            <div><div class="hi-title">${esc(t.title)}</div><div class="hi-time">${fmtDate(t.completed_at)}</div></div>
+            <div class="hi-val">✓ 完成</div></div>`).join('')
+        : '<div class="history-empty">这段时间还没有完成的任务，慢慢来</div>';
+      const todayKey = dayKey(new Date(), dayStartSetting());
+      const keys = new Set();
+      for (let i = 0; i < state.historyDays; i++) keys.add(shiftDayKey(todayKey, -i));
+      const local = (loadLedger().sessions || []).filter((s) => keys.has(dayKey(new Date(s.at), dayStartSetting())));
+      const focusRows = local.filter((s) => s.kind === 'focus');
+      const restRows = local.filter((s) => s.kind === 'rest');
+      const row = (title, at, val) => `<div class="history-item">
+        <div><div class="hi-title">${title}</div><div class="hi-time">${fmtDate(new Date(at).toISOString())}</div></div>
+        <div class="hi-val">${val}</div></div>`;
+      $('#history-focus').innerHTML = focusRows.length
+        ? focusRows.slice().reverse().map((s) => row(`专注 ${s.minutes} 分钟`, s.at, `+${s.minutes}`)).join('')
+        : '<div class="history-empty">还没有专注记录</div>';
+      const restBox = $('#history-rest');
+      if (restBox) {
+        restBox.innerHTML = restRows.length
+          ? restRows.slice().reverse().map((s) => row(`休息 ${s.minutes} 分钟`, s.at, `+${s.minutes}`)).join('')
+          : '<div class="history-empty">还没有休息记录</div>';
+      }
+    } catch {}
+  }
+
+  // ---------- 休息区可用性（夜间灰掉）----------
+  async function checkRestAvailability() {
+    try {
+      const s = state.settings || await API.getSettings();
+      const blackout = s.rest_blackout || { start: '23:00', end: '06:00' };
+      const blocked = inRange(new Date(), blackout.start, blackout.end);
+      $('#rest-blocked').classList.toggle('hidden', !blocked);
+      $('#rest-wrap').classList.toggle('hidden', blocked);
+    } catch {
+      // 失败时按默认 23:00-06:00 判断
+      const blocked = inRange(new Date(), '23:00', '06:00');
+      $('#rest-blocked').classList.toggle('hidden', !blocked);
+      $('#rest-wrap').classList.toggle('hidden', blocked);
+    }
+  }
+
+  function inRange(date, start, end) {
+    const mins = date.getHours() * 60 + date.getMinutes();
+    const toM = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+    const a = toM(start), b = toM(end);
+    if (a <= b) return mins >= a && mins < b;
+    return mins >= a || mins < b; // 跨午夜
+  }
+
+  // ---------- 计时：点按时长即开始，后台闹钟到点再记账 ----------
+  const ACTIVE_KEY = 'adhd_active_session';
+  let sessionTick = null;
+  let sessionFinishing = false;
+
+  function readActive() {
+    try { return JSON.parse(localStorage.getItem(ACTIVE_KEY)) || null; }
+    catch { return null; }
+  }
+  function writeActive(session) {
+    try {
+      if (!session) localStorage.removeItem(ACTIVE_KEY);
+      else localStorage.setItem(ACTIVE_KEY, JSON.stringify(session));
+    } catch {}
+  }
+
+  function paintSession() {
+    const s = state.activeSession;
+    const running = !!(s && s.endsAt > Date.now());
+    $('#focus-stop') && $('#focus-stop').classList.toggle('hidden', !(running && s.kind === 'focus'));
+    $('#rest-stop') && $('#rest-stop').classList.toggle('hidden', !(running && s.kind === 'rest'));
+    $$('#focus-durs .dur-chip').forEach((b) => b.classList.toggle('on', running && s.kind === 'focus' && Number(b.dataset.min) === s.minutes));
+    $$('#rest-durs .dur-chip').forEach((b) => b.classList.toggle('on', running && s.kind === 'rest' && Number(b.dataset.min) === s.minutes));
+    if (!running) {
+      if ($('#timer-sub')) $('#timer-sub').textContent = '选择时长';
+      if ($('#rest-timer') && (!s || s.kind !== 'rest')) $('#rest-timer').textContent = '选择时长';
+      return;
+    }
+    const left = Math.max(0, (s.endsAt - Date.now()) / 1000);
+    const total = Math.max(1, s.minutes * 60);
+    if (s.kind === 'focus') {
+      $('#timer-time').textContent = fmtTime(left);
+      $('#timer-sub').textContent = '专注中';
+      const ring = $('#ring-fg');
+      if (ring) ring.style.strokeDashoffset = String(628.3 * (1 - left / total));
+    } else {
+      $('#rest-timer').textContent = fmtTime(left);
+      $('#rest-status').textContent = '休息中，到点会提醒你';
+    }
+  }
+
+  function beginSession(kind, minutes, opts) {
+    const n = Math.round(Number(minutes));
+    if (!(n >= 1 && n <= 180)) { toast('请输入 1 到 180 的分钟数'); return; }
+    NativeBridge.cancelSession('focus');
+    NativeBridge.cancelSession('rest');
+    // 新开一段计时就忘掉上一次的网页。延迟休息要回到刚才那一页，所以保留。
+    if (!(opts && opts.keepReturnPage)) NativeBridge.clearRestReturnUrl();
+    if (sessionTick) clearInterval(sessionTick);
+    const now = Date.now();
+    const session = { kind, minutes: n, startedAt: now, endsAt: now + n * 60000 };
+    state.activeSession = session;
+    if (kind === 'focus') state.focusMin = n;
+    else state.restMin = n;
+    writeActive(session);
+    NativeBridge.scheduleSession(kind, n);
+    paintSession();
+    sessionTick = setInterval(() => {
+      const cur = state.activeSession;
+      if (!cur) return;
+      if (Date.now() >= cur.endsAt) finishSession(cur.kind);
+      else paintSession();
+    }, 250);
+  }
+
+  function stopSession() {
+    const s = state.activeSession;
+    if (sessionTick) clearInterval(sessionTick);
+    sessionTick = null;
+    state.activeSession = null;
+    writeActive(null);
+    if (s) NativeBridge.cancelSession(s.kind);
+    if (s && s.kind === 'focus') NativeBridge.endFocus();
+    if (s && s.kind === 'rest') NativeBridge.clearRestReturnUrl();
+    paintSession();
+    if ($('#rest-status')) $('#rest-status').textContent = '累了就歇一会，时间到了提醒你回来';
+    if ($('#timer-time')) $('#timer-time').textContent = '--:--';
+  }
+
+  function finishSession(kind) {
+    if (sessionFinishing) return;
+    const s = state.activeSession || readActive();
+    if (!s || s.kind !== kind) return;
+    sessionFinishing = true;
+    state.activeSession = null;
+    writeActive(null);
+    if (sessionTick) clearInterval(sessionTick);
+    sessionTick = null;
+    NativeBridge.cancelSession(kind);
+    recordDaily(kind === 'focus' ? 'focus' : 'rest', s.minutes);
+    const ledger = loadLedger();
+    ledger.sessions.push({ kind, minutes: s.minutes, at: s.endsAt });
+    Store.saveDailyStats(ledger);
+    try {
+      API.logSession({
+        kind,
+        duration_s: s.minutes * 60,
+        started_at: new Date(s.startedAt).toISOString(),
+        ended_at: new Date(s.endsAt).toISOString(),
+      });
+    } catch {}
+    paintSession();
+    if ($('#timer-time')) $('#timer-time').textContent = '00:00';
+    showSessionDone(kind, s.minutes);
+    if (state.page === 'history') renderHistory();
+    sessionFinishing = false;
+  }
+
+  function showSessionDone(kind, minutes) {
+    state.pendingMinutes = minutes;
+    const ico = document.querySelector('.reminder-ico');
+    if (kind === 'rest') {
+      if (ico) ico.textContent = '☕';
+      $('#reminder-dismiss').textContent = '延迟休息';
+      $('#reminder-goto').textContent = '返回工作';
+      $('#reminder-content').textContent = '休息时间到了';
+      $('#reminder-popup').dataset.mode = 'session-rest';
+    } else {
+      if (ico) ico.textContent = '🍅';
+      $('#reminder-dismiss').textContent = '延迟专注';
+      $('#reminder-goto').textContent = '去休息';
+      $('#reminder-content').textContent = '专注时间到了';
+      $('#reminder-popup').dataset.mode = 'session-focus';
+    }
+    $('#reminder-popup').classList.remove('hidden');
+  }
+
+  function resumeActiveSession() {
+    const s = readActive();
+    if (!s || !s.endsAt || !s.kind) return;
+    state.activeSession = s;
+    if (Date.now() >= s.endsAt) finishSession(s.kind);
+    else {
+      paintSession();
+      if (sessionTick) clearInterval(sessionTick);
+      sessionTick = setInterval(() => {
+        const cur = state.activeSession;
+        if (!cur) return;
+        if (Date.now() >= cur.endsAt) finishSession(cur.kind);
+        else paintSession();
+      }, 250);
+    }
+  }
+
+  global.__adhdSessionDone = function (kind) {
+    if (kind === 'focus' || kind === 'rest') finishSession(kind);
+  };
+
+  // ---------- 提醒弹窗 ----------
+  function showReminder(text) {
+    const ico = document.querySelector('.reminder-ico');
+    if (ico) ico.textContent = '⏰';
+    $('#reminder-dismiss').textContent = '忽略';
+    $('#reminder-goto').textContent = '查看待办';
+    $('#reminder-popup').dataset.mode = 'reminder';
+    $('#reminder-content').textContent = text;
+    $('#reminder-popup').classList.remove('hidden');
+  }
+
+  function showRestNudge(payload) {
+    if (state.page !== 'rest') return;
+    const text = payload && payload.content ? payload.content : '';
+    if (!text) return;
+    if (payload.id && payload.id === state.shownNudgeId) return;
+    state.shownNudgeId = payload.id || 0;
+    const ico = document.querySelector('.reminder-ico');
+    if (ico) ico.textContent = '💻';
+    $('#reminder-dismiss').textContent = '再歇一会';
+    $('#reminder-goto').textContent = '去电脑上继续';
+    $('#reminder-popup').dataset.mode = 'nudge';
+    $('#reminder-content').textContent = text;
+    $('#reminder-popup').classList.remove('hidden');
+  }
+
+  async function reportZone(zone) {
+    try {
+      const data = await API.reportZone(zone);
+      if (data && data.nudge) showRestNudge(data.nudge);
+    } catch {}
+  }
+
+  // ---------- WebSocket ----------
+  async function connectWS() {
+    let token = '';
+    try { token = (await API.wsToken()).token; } catch { token = ''; }
+    if (!token) return;
+    state.ws = new WSClient(token);
+    state.ws.on('status', (s) => setSyncStatus(s === 'online' ? '实时' : '离线'));
+    state.ws.on('connected', () => syncTasks()); // 重连后权威同步，修复缓存偏差
+    state.ws.on('refresh_needed', () => syncTasks());
+    state.ws.on('task_updated', (payload) => {
+      // 用服务端下发的版本判断缓存是否过期
+      if (payload && payload.version !== undefined && payload.version !== state.version) {
+        syncTasks();
+      } else {
+        syncTasks();
+      }
+    });
+    state.ws.on('task_deleted', () => syncTasks());
+    state.ws.on('reminder', (payload) => {
+      const text = payload && payload.content ? payload.content : '该看看待办啦';
+      showReminder(text);
+    });
+    state.ws.on('rest_nudge', (payload) => showRestNudge(payload));
+    state.ws.connect();
+  }
+
+  // ---------- 路由 ----------
+  const TITLES = { todo: '待办', pomodoro: '番茄', rest: '休息', history: '历史', milestone: '里程碑', cheers: '鼓励的话' };
+  const ZONES = new Set(['todo', 'pomodoro', 'rest', 'history', 'milestone']);
+  function switchPage(page) {
+    state.page = page;
+    $$('.page').forEach((p) => p.classList.remove('active'));
+    $(`#page-${page}`).classList.add('active');
+    $$('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.page === page));
+    $('#topbar-title').textContent = TITLES[page] || '';
+    if (page === 'history') renderHistory();
+    if (page === 'milestone') loadStats();
+    if (page === 'rest') {
+      checkRestAvailability();
+      renderRestSites();
+    }
+    if (ZONES.has(page)) reportZone(page);
+  }
+
+  global.__adhdGoto = function (page) {
+    if (!TITLES[page]) return;
+    switchPage(page);
+  };
+
+  const DEFAULT_CHEERS = [
+    '坚持就是胜利',
+    '坐下来，就已经在赢',
+    '这一小段，只做眼前这一件',
+    '中断了没关系，回来就好',
+    '做完比做多更重要',
+    '你已经在坚持了',
+    '慢一点，也算前进',
+    '先开始，胜利会跟着来',
+    '撑过这一小段，就很棒',
+    '结束时，记得夸自己一句',
+  ];
+
+  function currentCheers() {
+    const saved = Store.getCheers();
+    return saved == null ? DEFAULT_CHEERS.slice() : saved.slice();
+  }
+
+  function renderCheerMarquee() {
+    const track = $('#cheer-track');
+    if (!track) return;
+    const lines = currentCheers().filter((s) => String(s || '').trim());
+    if (!lines.length) {
+      track.innerHTML = '<p>点这里写一句鼓励的话</p>';
+      track.style.animation = 'none';
+      return;
+    }
+    const shown = lines.length === 1 ? lines : lines.concat(lines);
+    track.innerHTML = shown.map((s) => `<p>${esc(s)}</p>`).join('');
+    track.style.animation = lines.length < 2 ? 'none' : `cheer-roll ${Math.max(lines.length * 2.4, 8)}s linear infinite`;
+  }
+
+  function renderCheerEditor() {
+    const list = $('#cheer-list');
+    if (!list) return;
+    const items = state.cheerDraft || [];
+    if (!items.length) {
+      list.innerHTML = '<div class="history-empty">还没有句子，在下面加一句</div>';
+      return;
+    }
+    list.innerHTML = items.map((text, i) => `<div class="cheer-item">
+      <div class="cheer-item-text">${esc(text)}</div>
+      <button type="button" class="cheer-del" data-i="${i}">删除</button>
+    </div>`).join('');
+  }
+
+  function openCheerEditor() {
+    state.cheerDraft = currentCheers();
+    renderCheerEditor();
+    const input = $('#cheer-input');
+    if (input) input.value = '';
+    switchPage('cheers');
+  }
+
+  const DEFAULT_REST_SITES = [
+    { url: 'https://www.bilibili.com', name: 'B站' },
+    { url: 'https://www.xiaohongshu.com', name: '小红书' },
+    { url: 'https://www.douyin.com', name: '抖音' },
+  ];
+
+  function siteLabel(site) {
+    if (site.name) return site.name;
+    try { return new URL(site.url).hostname.replace(/^www\./, ''); }
+    catch { return site.url; }
+  }
+
+  function siteMark(site) {
+    const host = (() => { try { return new URL(site.url).hostname; } catch { return ''; } })();
+    if (host.includes('bilibili')) return { ch: 'b', cls: 'bili' };
+    if (host.includes('xiaohongshu')) return { ch: '红', cls: 'xhs' };
+    if (host.includes('douyin')) return { ch: '抖', cls: 'dy' };
+    const name = siteLabel(site);
+    return { ch: name.slice(0, 1), cls: '' };
+  }
+
+  function renderRestSites() {
+    const grid = $('#rest-site-grid');
+    if (!grid) return;
+    const sites = state.restSites == null ? DEFAULT_REST_SITES : state.restSites;
+    if (!sites.length) {
+      grid.innerHTML = '<div class="rest-site-empty">还没有链接，在下面输入一个网址</div>';
+      return;
+    }
+    grid.innerHTML = sites.map((site, i) => {
+      const mark = siteMark(site);
+      const color = mark.cls ? '' : ` style="background:${siteColor(site.url)}"`;
+      return `<div class="rest-site-card">
+        <button type="button" class="rest-site-del" data-i="${i}" aria-label="删除">×</button>
+        <a class="rest-site" href="${esc(site.url)}" target="_blank" rel="noopener">
+          <span class="site-ico ${mark.cls}"${color}>${esc(mark.ch)}</span>${esc(siteLabel(site))}
+        </a>
+      </div>`;
+    }).join('');
+  }
+
+  function siteColor(url) {
+    let n = 0;
+    for (const c of url) n = (n * 33 + c.charCodeAt(0)) >>> 0;
+    const palette = ['#6d5efc', '#1aa37a', '#ff8a3d', '#3d7eff', '#e2564a'];
+    return palette[n % palette.length];
+  }
+
+  function normalizeSiteUrl(raw) {
+    let text = String(raw || '').trim();
+    if (!text) return '';
+    if (!/^https?:\/\//i.test(text)) text = 'https://' + text;
+    try {
+      const u = new URL(text);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      if (!u.hostname || u.hostname.indexOf(' ') >= 0 || !u.hostname.includes('.')) return '';
+      if ((u.pathname === '/' || u.pathname === '') && !u.search && !u.hash) return u.origin;
+      return u.href;
+    } catch { return ''; }
+  }
+
+  async function saveRestSites(next) {
+    const saved = await API.patchSettings({ rest_sites: next });
+    state.settings = saved;
+    state.restSites = saved.rest_sites || [];
+    renderRestSites();
+  }
+
+  // ---------- 事件绑定 ----------
+  function bindEvents() {
+    // 登录表单（登录/注册切换）
+    let isRegister = false;
+    $('#to-register').addEventListener('click', (e) => {
+      e.preventDefault();
+      isRegister = !isRegister;
+      $('#login-submit').textContent = isRegister ? '注册并登录' : '登录';
+      $('#to-register').textContent = isRegister ? '已有账号？登录' : '注册';
+      $('#to-register').parentNode.firstChild.textContent = isRegister ? '已有账号？' : '还没有账号？';
+    });
+    $('#login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const u = $('#login-user').value.trim();
+      const p = $('#login-pass').value;
+      const err = $('#login-error');
+      err.textContent = '';
+      const btn = $('#login-submit');
+      btn.disabled = true;
+      try {
+        var auth;
+        if (isRegister) auth = await API.register(u, p);
+        else auth = await API.login(u, p);
+        // 把访问令牌交给原生壳，用于 WS 长连接鉴权（浏览器里自动 no-op）
+        if (auth && auth.access_token) NativeBridge.setToken(auth.access_token);
+        enterApp();
+      } catch (ex) {
+        err.textContent = ex.message || '登录失败';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // 认证过期
+    global.addEventListener('auth:expired', () => {
+      if (state.ws) state.ws.close();
+      $('#app-view').classList.add('hidden');
+      $('#login-view').classList.remove('hidden');
+      toast('登录已过期，请重新登录');
+    });
+
+    // 导航
+    $$('.nav-item').forEach((n) => n.addEventListener('click', () => switchPage(n.dataset.page)));
+    $('#sync-btn').addEventListener('click', () => syncTasks(true));
+
+    // 任务卡片点击 → 详情
+    $('#todo-list').addEventListener('click', (e) => {
+      const card = e.target.closest('.task-card');
+      if (card) openTaskSheet(Number(card.dataset.id));
+    });
+    $$('[data-close-sheet]').forEach((el) => el.addEventListener('click', closeSheet));
+
+    // 专注 / 休息：点时长即开始
+    $('#focus-durs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.dur-chip');
+      if (btn) beginSession('focus', btn.dataset.min);
+    });
+    $('#focus-custom-go').addEventListener('click', () => beginSession('focus', $('#focus-custom').value));
+    $('#focus-stop').addEventListener('click', stopSession);
+    $('#rest-durs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.dur-chip');
+      if (btn) beginSession('rest', btn.dataset.min);
+    });
+    $('#rest-custom-go').addEventListener('click', () => beginSession('rest', $('#rest-custom').value));
+    $('#rest-stop').addEventListener('click', stopSession);
+    $('#back-to-focus').addEventListener('click', () => switchPage('pomodoro'));
+    $('#cheer-marquee').addEventListener('click', openCheerEditor);
+    $('#cheer-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('.cheer-del');
+      if (!btn) return;
+      state.cheerDraft.splice(Number(btn.dataset.i), 1);
+      renderCheerEditor();
+    });
+    $('#cheer-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = $('#cheer-input');
+      const text = input.value.trim();
+      if (!text) { toast('写一句再添加'); return; }
+      if (text.length > 40) { toast('一句最多 40 个字'); return; }
+      if ((state.cheerDraft || []).includes(text)) { toast('这句话已经有了'); return; }
+      if ((state.cheerDraft || []).length >= 30) { toast('最多 30 句'); return; }
+      state.cheerDraft.push(text);
+      input.value = '';
+      renderCheerEditor();
+    });
+    $('#cheer-save').addEventListener('click', () => {
+      Store.saveCheers((state.cheerDraft || []).slice());
+      renderCheerMarquee();
+      switchPage('pomodoro');
+      toast('已保存');
+    });
+    $('#rest-site-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = $('#rest-site-url');
+      const url = normalizeSiteUrl(input.value);
+      if (!url) { toast('请输入有效网址'); return; }
+      const current = (state.restSites == null ? DEFAULT_REST_SITES : state.restSites).slice();
+      if (current.some((s) => s.url === url)) { toast('这个网址已经在了'); return; }
+      if (current.length >= 20) { toast('最多 20 个链接'); return; }
+      let host = url;
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+      try {
+        await saveRestSites(current.concat([{ url, name: host }]));
+        input.value = '';
+        toast('已添加');
+      } catch (ex) {
+        toast(ex.message || '添加失败');
+      }
+    });
+    $('#rest-site-grid').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.rest-site-del');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const i = Number(btn.dataset.i);
+      const current = (state.restSites == null ? DEFAULT_REST_SITES : state.restSites).slice();
+      current.splice(i, 1);
+      try {
+        await saveRestSites(current);
+        toast('已删除');
+      } catch (ex) {
+        toast(ex.message || '删除失败');
+      }
+    });
+
+    // 历史分段
+    $$('#history-seg .seg').forEach((b) => b.addEventListener('click', () => {
+      $$('#history-seg .seg').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      state.historyDays = Number(b.dataset.days);
+      renderHistory();
+    }));
+
+    $('#clear-local-history').addEventListener('click', () => {
+      const ledger = loadLedger();
+      ledger.days = {};
+      ledger.sessions = [];
+      ledger.backfilled = true;
+      Store.saveDailyStats(ledger);
+      renderHistory();
+      if (state.page === 'milestone') renderMilestone();
+      toast('已清除本地计时记录');
+    });
+
+    // 提醒弹窗
+    $('#reminder-dismiss').addEventListener('click', () => {
+      const mode = $('#reminder-popup').dataset.mode;
+      $('#reminder-popup').classList.add('hidden');
+      if (mode === 'session-rest') {
+        const url = NativeBridge.restReturnUrl();
+        const back = NativeBridge.hasRestReturn();
+        beginSession('rest', state.pendingMinutes || state.restMin || 5, { keepReturnPage: true });
+        if (back) NativeBridge.reopenRestPage(url);
+        else switchPage('rest');
+      }
+      if (mode === 'session-focus') beginSession('focus', state.pendingMinutes || state.focusMin || 25);
+    });
+    $('#reminder-goto').addEventListener('click', () => {
+      const mode = $('#reminder-popup').dataset.mode;
+      $('#reminder-popup').classList.add('hidden');
+      if (mode === 'nudge') return;
+      if (mode === 'session-rest') {
+        NativeBridge.clearRestReturnUrl();
+        NativeBridge.endFocus();
+        switchPage('pomodoro');
+        return;
+      }
+      if (mode === 'session-focus') {
+        switchPage('rest');
+        return;
+      }
+      switchPage('todo');
+      syncTasks();
+    });
+  }
+
+  // ---------- 工具函数 ----------
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+  function fmtDate(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d)) return iso;
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  // ---------- 启动 ----------
+  document.addEventListener('DOMContentLoaded', () => {
+    bindEvents();
+    // 原生壳里显示「设置强提醒权限」入口
+    if (NativeBridge.isNative()) {
+      var permBtn = document.getElementById('native-permissions');
+      if (permBtn) {
+        permBtn.classList.remove('hidden');
+        permBtn.addEventListener('click', () => NativeBridge.openPermissionGuide());
+      }
+    }
+    // 先渲染缓存，避免白屏
+    state.tasks = Store.getTasks();
+    state.version = Store.getVersion();
+    renderTodo();
+    renderCheerMarquee();
+    checkAuth();
+  });
+
+  // 供冒烟测试读取内部状态
+  global.__ADHD_APP__ = state;
+})(window);

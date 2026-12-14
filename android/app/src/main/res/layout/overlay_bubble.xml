@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlayBubble"
+    android:layout_width="60dp"
+    android:layout_height="60dp"
+    android:background="@drawable/bg_overlay_bubble"
+    android:gravity="center"
+    android:text="专"
+    android:textColor="@color/white"
+    android:textSize="22sp"
+    android:textStyle="bold"
+    android:elevation="8dp" />

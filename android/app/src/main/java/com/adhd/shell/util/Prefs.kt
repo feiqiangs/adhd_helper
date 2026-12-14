@@ -1,0 +1,58 @@
+package com.adhd.shell.util
+
+import android.content.Context
+
+/** 轻量本地配置：服务端地址 + WS 令牌 + 专注状态。
+ *  令牌来自 H5 登录后经 JS Bridge 传入（服务端把 token 也放进了登录响应体）。
+ *  注意：这里存的是短期有效的访问令牌，不是隐私合规级方案，第一版从轻。 */
+object Prefs {
+    private const val NAME = "adhd_shell_prefs"
+    private const val K_SERVER = "server_base"
+    private const val K_TOKEN = "access_token"
+    private const val K_FOCUS_UNTIL = "focus_until_ms"
+    private const val K_QUIET_ENABLED = "quiet_enabled"
+    private const val K_REST_ACTIVE = "rest_session_active"
+    private const val K_REST_URL = "rest_return_url"
+    private const val K_REST_HISTORY = "rest_history_held"
+
+    private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+
+    fun getServer(ctx: Context, default: String): String =
+        sp(ctx).getString(K_SERVER, default) ?: default
+
+    fun setServer(ctx: Context, url: String) {
+        sp(ctx).edit().putString(K_SERVER, url.trimEnd('/')).apply()
+    }
+
+    fun getToken(ctx: Context): String? = sp(ctx).getString(K_TOKEN, null)
+    fun setToken(ctx: Context, token: String) = sp(ctx).edit().putString(K_TOKEN, token).apply()
+
+    /** 专注截止时间戳（毫秒）；0 表示当前不在专注。 */
+    fun getFocusUntil(ctx: Context): Long = sp(ctx).getLong(K_FOCUS_UNTIL, 0L)
+    fun setFocusUntil(ctx: Context, untilMs: Long) =
+        sp(ctx).edit().putLong(K_FOCUS_UNTIL, untilMs).apply()
+
+    fun inFocus(ctx: Context): Boolean = getFocusUntil(ctx) > System.currentTimeMillis()
+
+    fun quietEnabled(ctx: Context): Boolean = sp(ctx).getBoolean(K_QUIET_ENABLED, true)
+    fun setQuietEnabled(ctx: Context, enabled: Boolean) =
+        sp(ctx).edit().putBoolean(K_QUIET_ENABLED, enabled).apply()
+
+    /** 休息计时进行中。用来决定要不要记住这段时间里打开的网页。 */
+    fun isRestSessionActive(ctx: Context): Boolean = sp(ctx).getBoolean(K_REST_ACTIVE, false)
+    fun setRestSessionActive(ctx: Context, active: Boolean) =
+        sp(ctx).edit().putBoolean(K_REST_ACTIVE, active).apply()
+
+    /** 这次休息里最后打开的外链。点「延迟休息」时跳回去。 */
+    fun getRestReturnUrl(ctx: Context): String? = sp(ctx).getString(K_REST_URL, null)?.takeIf { it.isNotBlank() }
+    fun setRestReturnUrl(ctx: Context, url: String?) {
+        val edit = sp(ctx).edit()
+        if (url.isNullOrBlank()) edit.remove(K_REST_URL) else edit.putString(K_REST_URL, url)
+        edit.apply()
+    }
+
+    /** 到点被拉回应用时，网页还留在 WebView 历史里，可以 goBack 回去。 */
+    fun restHistoryHeld(ctx: Context): Boolean = sp(ctx).getBoolean(K_REST_HISTORY, false)
+    fun setRestHistoryHeld(ctx: Context, held: Boolean) =
+        sp(ctx).edit().putBoolean(K_REST_HISTORY, held).apply()
+}

@@ -1,0 +1,160 @@
+package com.adhd.shell.reminder
+
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.adhd.shell.MainActivity
+import com.adhd.shell.R
+import com.adhd.shell.overlay.OverlayService
+import com.adhd.shell.util.Prefs
+import java.util.Calendar
+
+/** 一条提醒请求（来自 WS 推送 / 本地休息计时器 / 精确闹钟）。 */
+data class ReminderRequest(
+    val id: String,
+    val title: String,
+    val body: String,
+    val taskId: Int? = null,
+    val strong: Boolean = true,     // 是否强提醒（锁屏全屏）；false 仅普通通知
+    val snoozeCount: Int = 0,
+)
+
+/**
+ * 提醒引擎：决定一条提醒「怎么呈现」。
+ *
+ * 优先级与产品方案一致：
+ * 1. 专注期（番茄计时中）绝不打断 —— 顺延到结束后（这里落库到 pending，计时结束再触发）。
+ * 2. 静默期（21后/10前/12-14）不发强提醒 —— 降级为静默通知。
+ * 3. 提醒疲劳：同一任务打扰 2 次没回应 → 静默（由服务端 snooze_count + 本地计数共同约束）。
+ * 4. 其余：强提醒 = 全屏锁屏 Activity + 高优先级通知 + 悬浮窗卡片。
+ */
+object ReminderEngine {
+    private const val TAG = "ReminderEngine"
+    private const val MAX_DISTURB = 2
+    private val pending = mutableListOf<ReminderRequest>() // 专注期顺延队列（进程内，够原型用）
+
+    fun handle(ctx: Context, req: ReminderRequest) {
+        when {
+            Prefs.inFocus(ctx) -> {
+                Log.d(TAG, "专注期，顺延提醒: ${req.id}")
+                pending.add(req)
+                // 通知悬浮窗切换为「专注中，已顺延」提示
+                OverlayService.showDeferred(ctx)
+            }
+            QuietHours.isQuietNow() && Prefs.quietEnabled(ctx) -> {
+                Log.d(TAG, "静默期，降级为静默通知: ${req.id}")
+                postNotification(ctx, req, silent = true, fullScreen = false)
+            }
+            req.snoozeCount >= MAX_DISTURB -> {
+                Log.d(TAG, "提醒疲劳，静默: ${req.id}")
+                postNotification(ctx, req, silent = true, fullScreen = false)
+            }
+            else -> strong(ctx, req)
+        }
+    }
+
+    private fun strong(ctx: Context, req: ReminderRequest) {
+        wakeUp(ctx)
+        OverlayService.showBanner(ctx, req.title, req.body, req.taskId)
+        postNotification(ctx, req, silent = false, fullScreen = req.strong)
+        if (req.strong) launchAlarmActivity(ctx, req)
+    }
+
+    /** 专注或休息计时到点：拉回主界面弹出选择，不走普通强提醒。 */
+    fun fireSession(ctx: Context, kind: String) {
+        val safe = if (kind == "rest") "rest" else "focus"
+        if (safe == "focus") Prefs.setFocusUntil(ctx, 0L)
+        val title = if (safe == "rest") "休息时间到了" else "专注时间到了"
+        val body = if (safe == "rest") "可以再歇一会，或回到工作" else "可以再专注一会，或去休息"
+        val launch = Intent(ctx, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(MainActivity.EXTRA_SESSION, safe)
+        }
+        val pi = PendingIntent.getActivity(
+            ctx, safe.hashCode(), launch,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val b = NotificationCompat.Builder(ctx, ReminderChannels.REMINDER)
+            .setSmallIcon(R.drawable.ic_stat_reminder)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVibrate(longArrayOf(0, 400, 200, 400))
+        nm.notify("session:$safe".hashCode(), b.build())
+        try {
+            ctx.startActivity(launch)
+        } catch (e: Exception) {
+            Log.d(TAG, "session activity start deferred: ${e.message}")
+        }
+    }
+
+    /** 专注结束后调用：把顺延的提醒补呈现。 */
+    fun flushDeferred(ctx: Context) {
+        if (pending.isEmpty()) return
+        val pendingCopy = pending.toList()
+        pending.clear()
+        pendingCopy.forEach { strong(ctx, it) }
+    }
+
+    private fun wakeUp(ctx: Context) {
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        @Suppress("DEPRECATION")
+        val wl = pm.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+            "adhd:reminder_wake"
+        )
+        // acquire(timeout) 会自动释放，不要手动 release
+        wl.acquire(10 * 1000L)
+    }
+
+    private fun launchAlarmActivity(ctx: Context, req: ReminderRequest) {
+        val intent = Intent(ctx, FullscreenAlarmActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(FullscreenAlarmActivity.EXTRA_TITLE, req.title)
+            putExtra(FullscreenAlarmActivity.EXTRA_BODY, req.body)
+            putExtra(FullscreenAlarmActivity.EXTRA_ID, req.id)
+            putExtra(FullscreenAlarmActivity.EXTRA_TASK_ID, req.taskId)
+        }
+        ctx.startActivity(intent)
+    }
+
+    private fun postNotification(ctx: Context, req: ReminderRequest, silent: Boolean, fullScreen: Boolean) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openTodo = PendingIntent.getActivity(
+            ctx, req.id.hashCode(),
+            Intent(ctx, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra(MainActivity.EXTRA_GOTO, MainActivity.EXTRA_GOTO_TODO)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val channel = if (silent) ReminderChannels.OVERLAY else ReminderChannels.REMINDER
+        val b = NotificationCompat.Builder(ctx, channel)
+            .setSmallIcon(R.drawable.ic_stat_reminder)
+            .setContentTitle(req.title)
+            .setContentText(req.body)
+            .setContentIntent(openTodo)
+            .setAutoCancel(true)
+            .setPriority(if (silent) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        if (!silent) {
+            b.setVibrate(longArrayOf(0, 400, 200, 400))
+                .setDefaults(NotificationCompat.DEFAULT_SOUND)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                // Android 14+ 全屏意图需用户授权 USE_FULL_SCREEN_INTENT；未授权时降级为 heads-up
+                b.setFullScreenIntent(openTodo, true)
+            }
+        }
+        nm.notify(req.id.hashCode(), b.build())
+    }
+}
