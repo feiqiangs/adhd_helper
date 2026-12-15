@@ -35,6 +35,7 @@ import com.adhd.shell.permission.PermissionGuideActivity
 import com.adhd.shell.reminder.AlarmReceiver
 import com.adhd.shell.reminder.ReminderEngine
 import com.adhd.shell.reminder.ReminderSurface
+import com.adhd.shell.sync.FocusSessionSync
 import com.adhd.shell.sync.WsClient
 import com.adhd.shell.util.Prefs
 import com.adhd.shell.util.RestSites
@@ -208,6 +209,8 @@ class MainActivity : AppCompatActivity() {
                         Prefs.setRestHistoryHeld(this@MainActivity, false)
                     }
                     openPendingPage()
+                    FocusSessionSync.flushAsync(this@MainActivity)
+                    deliverLocalRestAcks()
                     deliverSessionBridge()
                     deliverPendingSession()
                 }
@@ -435,17 +438,20 @@ class MainActivity : AppCompatActivity() {
         val mode = shellOverlayMode
         shellOverlayMode = "reminder"
         if (mode == "session-rest") {
-            // 返回工作：这时才离开当前网页，并让 H5 静默结账。
+            // 返回工作：这时才离开当前网页；远程已在到点时由壳上报，H5 只清本地。
             val minutes = Prefs.getRestLastMinutes(this)
             Prefs.setRestSessionActive(this, false)
             Prefs.setRestReturnUrl(this, null)
             Prefs.setRestHistoryHeld(this, false)
+            FocusSessionSync.flushAsync(this)
             Prefs.setSessionBridge(
                 this,
                 JSONObject()
                     .put("action", "finish_silent")
                     .put("kind", "rest")
                     .put("minutes", minutes)
+                    .put("skipRemote", true)
+                    .put("skipLocal", true)
                     .toString(),
             )
             returnToApp("pomodoro")
@@ -457,11 +463,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun extendRestOnExternal() {
+        // 上一段已在到点时入队上报；这里只开下一段。
         val minutes = Prefs.getRestLastMinutes(this)
         val now = System.currentTimeMillis()
         val ends = now + minutes * 60_000L
         Prefs.setRestSessionActive(this, true)
         Prefs.setFocusUntil(this, 0L)
+        Prefs.setRestStartedAt(this, now)
+        Prefs.setRestRemoteLogged(this, false)
         AlarmReceiver.cancel(this, "session:rest")
         AlarmReceiver.schedule(
             this,
@@ -471,6 +480,7 @@ class MainActivity : AppCompatActivity() {
             taskId = null,
             triggerAtMs = ends,
         )
+        FocusSessionSync.flushAsync(this)
         Prefs.setSessionBridge(
             this,
             JSONObject()
@@ -482,6 +492,14 @@ class MainActivity : AppCompatActivity() {
                 .toString(),
         )
         webView.url?.takeIf { isExternalUrl(it) }?.let { Prefs.setRestReturnUrl(this, it) }
+    }
+
+    /** 外链上休息到点：先把这一段记到服务端（或入队），再弹窗。 */
+    private fun logRestSegmentEnded() {
+        val minutes = Prefs.getRestLastMinutes(this)
+        val ended = System.currentTimeMillis()
+        val started = Prefs.getRestStartedAt(this).takeIf { it > 0 } ?: (ended - minutes * 60_000L)
+        FocusSessionSync.enqueueRestSegment(this, minutes, started, ended)
     }
 
     private fun paintStar(url: String?) {
@@ -588,6 +606,24 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** 外链结过的休息段补进 H5 本地历史。 */
+    private fun deliverLocalRestAcks() {
+        val acks = Prefs.consumeLocalRestAcks(this)
+        if (acks.length() == 0) return
+        val payload = JSONObject.quote(acks.toString())
+        webView.evaluateJavascript(
+            """
+            (function(){
+              try {
+                var rows = JSON.parse($payload);
+                if (window.__adhdRecordRestSessions) window.__adhdRecordRestSessions(rows);
+              } catch (e) {}
+            })()
+            """.trimIndent(),
+            null,
+        )
+    }
+
     /** 外链上点过延迟/返回后，回到 /app 时把计时状态交给 H5。 */
     private fun deliverSessionBridge() {
         val raw = Prefs.getSessionBridge(this) ?: return
@@ -618,12 +654,13 @@ class MainActivity : AppCompatActivity() {
         }
         if (isExternalPage()) {
             if (kind == "rest") {
-                // 外链上休息到点：弹壳内卡，不切走页面。
+                // 外链上休息到点：先上报这一段，再弹壳内卡，不切走页面。
                 webView.url?.takeIf { isExternalUrl(it) }?.let { Prefs.setRestReturnUrl(this, it) }
                 Prefs.setRestSessionActive(this, false)
                 pendingSession = null
                 val nm = getSystemService(android.app.NotificationManager::class.java)
                 nm?.cancel("session:rest".hashCode())
+                logRestSegmentEnded()
                 showShellRestDone()
             } else {
                 pendingSession = kind
@@ -657,6 +694,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (::webView.isInitialized) webView.onResume()
         if (Prefs.getToken(this) != null) WsClient.ensureConnected(this)
+        FocusSessionSync.flushAsync(this)
         handleIntent(intent)
         takeSessionIntent(intent)
         refreshInAppReminderGate()
