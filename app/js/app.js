@@ -20,7 +20,7 @@
     restSites: null,
     restLinks: [],
     focusMin: 25,
-    restMin: 10,
+    restMin: 5,
     historyDays: 7,
   };
 
@@ -91,11 +91,11 @@
     try {
       state.settings = await API.getSettings();
       state.focusMin = state.settings.focus_minutes || 25;
-      state.restMin = state.settings.rest_minutes || 10;
+      state.restMin = state.settings.rest_minutes || 5;
       loadRestLinks();
     } catch {}
     adoptRestSites();
-    // 计时器在 initTimers() 中按 state.focusMin/restMin 初始化
+    paintRestDefault();
   }
 
   // ---------- 同步 ----------
@@ -547,20 +547,56 @@
     } catch {}
   }
 
+  function paintRestDefault() {
+    const mins = Number(state.restMin) || 5;
+    $$('#rest-durs .dur-chip').forEach((b) => {
+      b.classList.toggle('on', Number(b.dataset.min) === mins);
+    });
+    if ($('#rest-timer')) $('#rest-timer').textContent = `默认 ${mins} 分钟`;
+    if ($('#rest-status')) {
+      $('#rest-status').textContent = '累了就歇一会；点开链接会按默认时长自动计时';
+    }
+    if ($('#rest-default-hint')) {
+      $('#rest-default-hint').textContent = `先选默认时长，点开下面链接就会自动开始计时（当前 ${mins} 分钟）`;
+    }
+  }
+
+  function setRestDefault(minutes, { persist = true, quiet = false } = {}) {
+    const n = Math.round(Number(minutes));
+    if (!(n >= 1 && n <= 180)) {
+      toast('请输入 1 到 180 的分钟数');
+      return false;
+    }
+    state.restMin = n;
+    paintRestDefault();
+    if (persist) {
+      try { API.patchSettings({ rest_minutes: Math.min(n, 120) }); } catch {}
+    }
+    if (!quiet) toast(`默认休息 ${n} 分钟`);
+    return true;
+  }
+
+  /** 点开休息区外链时：若还没在休息计时，按默认时长自动开始。 */
+  function ensureRestTimerOnBrowse() {
+    const cur = state.activeSession || readActive();
+    if (cur && cur.kind === 'rest' && cur.endsAt > Date.now()) return;
+    beginSession('rest', state.restMin || 5);
+  }
+
   function paintSession() {
     const s = state.activeSession;
     const running = !!(s && s.endsAt > Date.now());
     $('#focus-stop') && $('#focus-stop').classList.toggle('hidden', !(running && s.kind === 'focus'));
     $('#rest-stop') && $('#rest-stop').classList.toggle('hidden', !(running && s.kind === 'rest'));
     $$('#focus-durs .dur-chip').forEach((b) => b.classList.toggle('on', running && s.kind === 'focus' && Number(b.dataset.min) === s.minutes));
-    $$('#rest-durs .dur-chip').forEach((b) => b.classList.toggle('on', running && s.kind === 'rest' && Number(b.dataset.min) === s.minutes));
     if (!running) {
       if ($('#timer-sub')) $('#timer-sub').textContent = '选择时长';
-      if ($('#rest-timer') && (!s || s.kind !== 'rest')) $('#rest-timer').textContent = '选择时长';
+      paintRestDefault();
       return;
     }
     const left = Math.max(0, (s.endsAt - Date.now()) / 1000);
     const total = Math.max(1, s.minutes * 60);
+    $$('#rest-durs .dur-chip').forEach((b) => b.classList.toggle('on', s.kind === 'rest' && Number(b.dataset.min) === s.minutes));
     if (s.kind === 'focus') {
       $('#timer-time').textContent = fmtTime(left);
       $('#timer-sub').textContent = '专注中';
@@ -569,6 +605,9 @@
     } else {
       $('#rest-timer').textContent = fmtTime(left);
       $('#rest-status').textContent = '休息中，到点会提醒你';
+      if ($('#rest-default-hint')) {
+        $('#rest-default-hint').textContent = '计时进行中；点开链接继续逛也没关系，到点会提醒';
+      }
     }
   }
 
@@ -606,7 +645,7 @@
     if (s && s.kind === 'focus') NativeBridge.endFocus();
     if (s && s.kind === 'rest') NativeBridge.clearRestReturnUrl();
     paintSession();
-    if ($('#rest-status')) $('#rest-status').textContent = '累了就歇一会，时间到了提醒你回来';
+    paintRestDefault();
     if ($('#timer-time')) $('#timer-time').textContent = '--:--';
   }
 
@@ -1027,7 +1066,7 @@
     });
     $$('[data-close-sheet]').forEach((el) => el.addEventListener('click', closeSheet));
 
-    // 专注 / 休息：点时长即开始
+    // 专注：点时长即开始。休息：点时长只设默认，点开链接才自动计时。
     $('#focus-durs').addEventListener('click', (e) => {
       const btn = e.target.closest('.dur-chip');
       if (btn) beginSession('focus', btn.dataset.min);
@@ -1036,10 +1075,32 @@
     $('#focus-stop').addEventListener('click', stopSession);
     $('#rest-durs').addEventListener('click', (e) => {
       const btn = e.target.closest('.dur-chip');
-      if (btn) beginSession('rest', btn.dataset.min);
+      if (!btn) return;
+      // 计时中不允许误触改默认；要改先停止
+      const cur = state.activeSession;
+      if (cur && cur.kind === 'rest' && cur.endsAt > Date.now()) {
+        toast('先停止当前休息，再改默认时长');
+        return;
+      }
+      setRestDefault(btn.dataset.min);
     });
-    $('#rest-custom-go').addEventListener('click', () => beginSession('rest', $('#rest-custom').value));
+    $('#rest-custom-go').addEventListener('click', () => {
+      const cur = state.activeSession;
+      if (cur && cur.kind === 'rest' && cur.endsAt > Date.now()) {
+        toast('先停止当前休息，再改默认时长');
+        return;
+      }
+      setRestDefault($('#rest-custom').value);
+    });
     $('#rest-stop').addEventListener('click', stopSession);
+    // 点开收到的链接 / 逛一逛：自动开休息计时
+    const restBrowse = (e) => {
+      const a = e.target.closest('a.rest-site, a.rest-link');
+      if (!a) return;
+      ensureRestTimerOnBrowse();
+    };
+    $('#rest-site-grid').addEventListener('click', restBrowse);
+    $('#rest-link-list').addEventListener('click', restBrowse);
     $('#back-to-focus').addEventListener('click', () => switchPage('pomodoro'));
     $('#cheer-marquee').addEventListener('click', openCheerEditor);
     $('#cheer-list').addEventListener('click', (e) => {
