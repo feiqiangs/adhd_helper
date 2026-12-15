@@ -25,7 +25,8 @@
   }
 
   const FRIENDLY = {
-    UNAUTHORIZED: '登录已过期，请重新登录',
+    // UNAUTHORIZED：保留服务端原文（如「用户名或密码错误」「请先登录」），
+    // 不要一律改成「登录已过期」，否则未登录打开页面 / 密码错误也会误报。
     VALIDATION_ERROR: '填写的内容有点问题，请检查一下',
     NOT_FOUND: '没有找到这条记录',
     CONFLICT: '状态冲突，请刷新后再试',
@@ -65,7 +66,8 @@
             FRIENDLY[err.code] || err.message || '操作失败，请重试',
             { code: err.code, status: resp.status }
           );
-          if (resp.status === 401) {
+          // 启动时 /auth/me 探测、以及登录失败也会是 401；不要当成会话过期踢回登录页。
+          if (resp.status === 401 && path !== '/auth/me' && path !== '/auth/login') {
             global.dispatchEvent(new CustomEvent('auth:expired'));
           }
           // 4xx 不重试

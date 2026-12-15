@@ -1006,12 +1006,13 @@
       }
     });
 
-    // 认证过期
+    // 认证过期（仅在已进入 APP 后的请求失败时提示；登录页上的 401 不弹）
     global.addEventListener('auth:expired', () => {
+      const onLogin = $('#app-view').classList.contains('hidden');
       if (state.ws) state.ws.close();
       $('#app-view').classList.add('hidden');
       $('#login-view').classList.remove('hidden');
-      toast('登录已过期，请重新登录');
+      if (!onLogin) toast('登录已过期，请重新登录');
     });
 
     // 导航
