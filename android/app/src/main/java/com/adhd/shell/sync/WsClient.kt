@@ -112,17 +112,24 @@ object WsClient {
             val payload = msg.optJSONObject("payload") ?: JSONObject()
             onEvent?.invoke(event, payload)
             when (event) {
-                "reminder" -> ReminderEngine.handle(
-                    ctx,
-                    ReminderRequest(
-                        id = payload.optString("id", "ws-${System.currentTimeMillis()}"),
-                        title = "任务提醒",
-                        body = payload.optString("content", "该看看待办啦"),
-                        taskId = payload.optInt("task_id", -1).takeIf { it > 0 },
-                        strong = true,
-                        snoozeCount = payload.optInt("snooze_count", 0),
-                    ),
-                )
+                "reminder" -> {
+                    // 站内 todo/app 页前台时 H5 WS 已弹页面内卡片；再走原生会叠 FullscreenAlarm。
+                    if (ReminderEngine.shouldDeferToInAppUi()) {
+                        Log.d(TAG, "in-app UI active, skip native reminder for ${payload.optString("id")}")
+                    } else {
+                        ReminderEngine.handle(
+                            ctx,
+                            ReminderRequest(
+                                id = payload.optString("id", "ws-${System.currentTimeMillis()}"),
+                                title = "任务提醒",
+                                body = payload.optString("content", "该看看待办啦"),
+                                taskId = payload.optInt("task_id", -1).takeIf { it > 0 },
+                                strong = true,
+                                snoozeCount = payload.optInt("snooze_count", 0),
+                            ),
+                        )
+                    }
+                }
                 "task_updated", "task_deleted" -> {
                     // H5 有自己的 WS 与同步；原生层只需在收到时确保悬浮服务在
                     onEvent?.invoke("refresh_hint", payload)

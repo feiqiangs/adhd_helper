@@ -666,6 +666,11 @@
     $('#reminder-popup').classList.remove('hidden');
   }
 
+  /** 原生壳在站内页前台时把本地闹钟提醒交给页面内弹窗（与 WS 提醒同一张卡）。 */
+  global.__adhdShowReminder = function (text) {
+    showReminder(text || '该看看待办啦');
+  };
+
   function showRestNudge(payload) {
     if (state.page !== 'rest') return;
     const text = payload && payload.content ? payload.content : '';

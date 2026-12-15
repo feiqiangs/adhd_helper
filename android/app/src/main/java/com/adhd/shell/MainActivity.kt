@@ -28,8 +28,10 @@ import androidx.core.view.WindowInsetsCompat
 import com.adhd.shell.bridge.WebAppInterface
 import com.adhd.shell.overlay.OverlayService
 import com.adhd.shell.permission.PermissionGuideActivity
+import com.adhd.shell.reminder.ReminderEngine
 import com.adhd.shell.sync.WsClient
 import com.adhd.shell.util.Prefs
+import org.json.JSONObject
 
 /**
  * 原生薄壳：只加载 H5 界面（/app），并把原生能力（悬浮窗/强提醒/计时）经 JS Bridge 暴露给 H5。
@@ -100,6 +102,9 @@ class MainActivity : AppCompatActivity() {
             }
         })
         configureWebView()
+        ReminderEngine.setInAppDelivery { req ->
+            runOnUiThread { deliverInAppReminder(req.body.ifBlank { req.title }) }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -186,7 +191,8 @@ class MainActivity : AppCompatActivity() {
 
     fun loadApp() {
         // 查询串用来避开 WebView 里缓存的旧首页，页面本身仍是 /app。
-        webView.loadUrl(baseUrl() + "/app?shell=5")
+        webView.loadUrl(baseUrl() + "/app?shell=6")
+        refreshInAppReminderGate()
     }
 
     private fun appHost(): String? = Uri.parse(baseUrl()).host
@@ -225,6 +231,25 @@ class MainActivity : AppCompatActivity() {
                 Prefs.setRestReturnUrl(this, url)
             }
         }
+        refreshInAppReminderGate()
+    }
+
+    /** 站内 app 页在前台时交给 H5 弹窗；外链/离开前台则恢复原生强提醒。 */
+    private fun refreshInAppReminderGate() {
+        if (!::webView.isInitialized) {
+            ReminderEngine.setInAppUiActive(false)
+            return
+        }
+        ReminderEngine.setInAppUiActive(!isExternalPage())
+    }
+
+    private fun deliverInAppReminder(text: String) {
+        if (!::webView.isInitialized) return
+        val payload = JSONObject.quote(text.ifBlank { "该看看待办啦" })
+        webView.evaluateJavascript(
+            "if(window.__adhdShowReminder) window.__adhdShowReminder($payload)",
+            null,
+        )
     }
 
     /** 清掉留在应用页后面的外链历史。当前如果就在网页上，不动。 */
@@ -330,6 +355,12 @@ class MainActivity : AppCompatActivity() {
         }
         handleIntent(intent)
         takeSessionIntent(intent)
+        refreshInAppReminderGate()
+    }
+
+    override fun onPause() {
+        ReminderEngine.setInAppUiActive(false)
+        super.onPause()
     }
 
     private fun handleIntent(i: Intent?) {
@@ -345,6 +376,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        ReminderEngine.setInAppUiActive(false)
+        ReminderEngine.setInAppDelivery(null)
         WsClient.setEventListener { _, _ -> }
         super.onDestroy()
     }

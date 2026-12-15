@@ -31,12 +31,30 @@ data class ReminderRequest(
  * 1. 专注期（番茄计时中）绝不打断 —— 顺延到结束后（这里落库到 pending，计时结束再触发）。
  * 2. 静默期（21后/10前/12-14）不发强提醒 —— 降级为静默通知。
  * 3. 提醒疲劳：同一任务打扰 2 次没回应 → 静默（由服务端 snooze_count + 本地计数共同约束）。
- * 4. 其余：强提醒 = 全屏锁屏 Activity + 高优先级通知 + 悬浮窗卡片。
+ * 4. 应用内 todo/app 页已在前台：只交给页面内弹窗，不叠 FullscreenAlarm / 悬浮条。
+ * 5. 其余：强提醒 = 全屏锁屏 Activity + 高优先级通知 + 悬浮窗卡片。
  */
 object ReminderEngine {
     private const val TAG = "ReminderEngine"
     private const val MAX_DISTURB = 2
     private val pending = mutableListOf<ReminderRequest>() // 专注期顺延队列（进程内，够原型用）
+
+    /** MainActivity 前台且正显示站内 app 页（非休息区外链）时为 true。 */
+    @Volatile private var inAppUiActive = false
+    @Volatile private var inAppDelivery: ((ReminderRequest) -> Unit)? = null
+
+    /** 站内页可自己弹提醒时，原生 WS 应跳过 ReminderEngine，避免与 H5 弹窗叠两次。 */
+    fun shouldDeferToInAppUi(): Boolean = inAppUiActive
+
+    fun setInAppUiActive(active: Boolean) {
+        inAppUiActive = active
+        Log.d(TAG, "inAppUiActive=$active")
+    }
+
+    /** 本地闹钟等到点时若人已在站内页，把文案交给 H5 弹窗（WS 路径不会走这里）。 */
+    fun setInAppDelivery(listener: ((ReminderRequest) -> Unit)?) {
+        inAppDelivery = listener
+    }
 
     fun handle(ctx: Context, req: ReminderRequest) {
         when {
@@ -59,6 +77,11 @@ object ReminderEngine {
     }
 
     private fun strong(ctx: Context, req: ReminderRequest) {
+        if (inAppUiActive) {
+            Log.d(TAG, "站内页可见，仅页面内弹窗: ${req.id}")
+            inAppDelivery?.invoke(req)
+            return
+        }
         wakeUp(ctx)
         OverlayService.showBanner(ctx, req.title, req.body, req.taskId)
         postNotification(ctx, req, silent = false, fullScreen = req.strong)
