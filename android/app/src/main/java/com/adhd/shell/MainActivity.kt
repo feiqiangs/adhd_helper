@@ -58,8 +58,8 @@ class MainActivity : AppCompatActivity() {
     private var clearHistoryOnAppReturn = false
     private var pendingPage: String? = null
     private var pendingSession: String? = null
-    /** 外链浏览时收到提醒：先回站内，页面就绪后再弹。 */
-    private var pendingReminderText: String? = null
+    private lateinit var shellReminder: View
+    private lateinit var shellReminderBody: TextView
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,6 +73,17 @@ class MainActivity : AppCompatActivity() {
         pageBack.setOnClickListener { goBackOnePage() }
         findViewById<View>(R.id.external_back).setOnClickListener { returnToApp(null) }
         externalNav = findViewById(R.id.external_nav)
+        shellReminder = findViewById(R.id.shell_reminder)
+        shellReminderBody = findViewById(R.id.shell_reminder_body)
+        findViewById<View>(R.id.shell_reminder_dismiss).setOnClickListener {
+            shellReminder.visibility = View.GONE
+        }
+        findViewById<View>(R.id.shell_reminder_goto).setOnClickListener {
+            shellReminder.visibility = View.GONE
+            Prefs.setRestReturnUrl(this, null)
+            Prefs.setRestHistoryHeld(this, false)
+            returnToApp("todo")
+        }
         for (i in 0 until externalNav.childCount) {
             val item = externalNav.getChildAt(i)
             item.setOnClickListener {
@@ -156,7 +167,6 @@ class MainActivity : AppCompatActivity() {
                     }
                     openPendingPage()
                     deliverPendingSession()
-                    deliverPendingReminder()
                 }
             }
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -254,12 +264,9 @@ class MainActivity : AppCompatActivity() {
     private fun deliverInAppReminder(text: String) {
         if (!::webView.isInitialized) return
         val msg = text.ifBlank { "该看看待办啦" }
-        // 外链页没有 H5 弹窗脚本：记下文案，拉回站内再弹同一张卡。
+        // 外链页：盖在网页上弹壳内卡，不整页切到待办；忽略后继续看网页。
         if (isExternalPage()) {
-            pendingReminderText = msg
-            webView.url?.takeIf { isExternalUrl(it) }?.let { Prefs.setRestReturnUrl(this, it) }
-            Prefs.setRestHistoryHeld(this, true)
-            returnToApp(null, keepHistory = true)
+            showShellReminder(msg)
             return
         }
         val payload = JSONObject.quote(msg)
@@ -269,10 +276,10 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun deliverPendingReminder() {
-        val text = pendingReminderText ?: return
-        pendingReminderText = null
-        deliverInAppReminder(text)
+    private fun showShellReminder(text: String) {
+        if (!::shellReminder.isInitialized) return
+        shellReminderBody.text = text
+        shellReminder.visibility = View.VISIBLE
     }
 
     /** 清掉留在应用页后面的外链历史。当前如果就在网页上，不动。 */

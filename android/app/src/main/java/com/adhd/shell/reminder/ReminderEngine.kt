@@ -43,7 +43,7 @@ enum class ReminderSurface {
  *    人正在壳里（站内页或休息区外链）仍要能看见弹窗。
  * 3. 提醒疲劳：同一任务打扰 2 次没回应 → 静默（由服务端 snooze_count + 本地计数共同约束）。
  * 4. 站内 app 页前台：只交给页面内弹窗，不叠 FullscreenAlarm / 悬浮条。
- * 5. 休息区外链前台：拉回站内弹窗（可附短暂悬浮条），不叠 FullscreenAlarm。
+ * 5. 休息区外链前台：盖在网页上弹壳内卡（忽略继续看网页；查看待办才切走）。
  * 6. 其余：强提醒 = 全屏锁屏 Activity + 高优先级通知 + 悬浮窗卡片。
  */
 object ReminderEngine {
@@ -100,9 +100,8 @@ object ReminderEngine {
                 inAppDelivery?.invoke(req)
             }
             ReminderSurface.EXTERNAL -> {
-                Log.d(TAG, "外链浏览中，拉回站内弹窗: ${req.id}")
-                // 先给一层悬浮条，避免回站内加载期间「什么都没有」
-                OverlayService.showBanner(ctx, req.title, req.body, req.taskId)
+                // 盖在当前网页上弹壳内卡：忽略继续看网页，查看待办才切走。
+                Log.d(TAG, "外链浏览中，网页上弹壳内提醒: ${req.id}")
                 inAppDelivery?.invoke(req)
             }
             ReminderSurface.BACKGROUND -> {
