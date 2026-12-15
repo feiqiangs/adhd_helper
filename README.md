@@ -52,13 +52,13 @@ APP_ENV=dev uvicorn server.main:app --host 127.0.0.1 --port 8000
 - **接入页**（生成密钥 / MCP 配置 / 示例）：`http://127.0.0.1:8000/portal`（需登录）
 - API 文档：`http://127.0.0.1:8000/docs`
 
-首次使用：在 H5 客户端注册账号 → 在接入页复制 API Key 与 MCP 配置 → 配置到 AI agent 平台，让 agent 创建任务。
+首次使用：在服务器上用 `./scripts/account add-user` 开通账号 → 在手机登录 → 在接入页复制 API Key 与 MCP 配置 → 配置到 AI agent 平台，让 agent 创建任务。
 
 ## 运行测试
 
 ```bash
 # 服务需先启动
-pytest tests/test_smoke.py -v       # 11 项端到端冒烟测试
+pytest tests/test_smoke.py -v       # 端到端冒烟测试
 ```
 
 ## 关键设计
@@ -70,15 +70,61 @@ pytest tests/test_smoke.py -v       # 11 项端到端冒烟测试
 
 详细见 `docs/`。
 
-## Android 原生壳原型（仅适配 Xiaomi HyperOS）
+## Android 原生壳（仅适配 Xiaomi HyperOS）
 
-`android/` 是原生薄壳的完整 Android Studio 工程源码，聚焦悬浮窗与锁屏强提醒。本机无 Android 工具链未编译 APK，需用 Android Studio 打开编译。详见 `android/README.md`。H5 侧通过 `js/native.js` 与原生互通，在浏览器里自动降级为 no-op，不影响独立调试。
+`android/` 是原生薄壳。真机安装包：
+
+```bash
+cd android
+./build-phone-apk.sh
+```
+
+产出 `dist/adhd-helper.apk`。拷到小米手机上点开安装。这个包装的时候不写服务器地址，第一次打开会让你填，例如 `http://公网IP:8000`。模拟器调试仍用 `./gradlew assembleDebug`，默认连 `10.0.2.2:8000`。详见 `android/README.md`。
 
 **重要**：小米对"后台弹页面 / 后台发本地通知"默认拒绝；自用可在自己手机上手动开这些权限，若仍被拦则锁屏提醒改走通知全屏意图。无需开发者认证、无需上架——完整调研与自用改造清单见 `docs/hyperos-adaptation.md`。
 
-## 生产部署注意
+## 部署到云服务器
 
-1. 复制 `.env.example` 为 `.env`，设置 `APP_ENV=production` 与强随机 `SECRET_KEY`（`openssl rand -hex 32`）。
-2. 全站 HTTPS（Nginx 反代），`CORS_ORIGINS` 配为真实域名，禁止通配符。
-3. 每天定时备份 `data/adhd.db`（`sqlite3 data/adhd.db ".backup data/adhd.bak"`）。
-4. 自用提醒兜底用 ntfy 自托管（无额度/无审核/无需认证），不接小米推送；仅当真机验证 ntfy 送达不可靠时才升级 MiPush（届时需在推送运营平台申请私信 channel 与模板，详见 `docs/hyperos-adaptation.md`）。
+### 第一次安装
+
+把仓库放到服务器上之后，在仓库根目录执行：
+
+```bash
+sudo ./scripts/install-server.sh
+```
+
+脚本会安装 Python 3.10+、创建虚拟环境、下载依赖、生成带随机密钥的 `.env`（监听 `0.0.0.0:8443`），并登记 systemd 开机自启。已有 `.env` 时不会覆盖。
+
+### 日常更新 / 启停
+
+```bash
+# 拉代码 + 装依赖 + 重启（可指定远程分支）
+./scripts/deploy-update.sh origin main
+# 或：./scripts/deploy-update.sh origin cursor/cloud-ready-f8c4
+
+# 只重启
+./scripts/start-server.sh
+
+# 没有 systemd 时前台跑
+./scripts/start-server.sh --foreground
+```
+
+对外地址是 `http://127.0.0.1:8443`。手机、审计页和 MCP 都走这个域名。同一端口用 `http://<公网IP>:8443` 也能访问。云厂商安全组要放行 TCP 8443。
+
+审计页是 `http://127.0.0.1:8443/audit`。安装脚本会用 `.env` 里的管理员账号创建第一位管理员，并打印一次密码。
+
+不开放自行注册。APP 账号和管理员都只能在后端这台机器上添加或删除：
+
+```bash
+./scripts/account add-user 用户名
+./scripts/account delete-user 用户名
+./scripts/account add-admin 管理员
+./scripts/account delete-admin 管理员
+./scripts/account list
+```
+
+脚本只访问 `127.0.0.1:8444`。这个端口不要放进安全组。
+
+还没配域名证书时直接用 HTTP 即可。以后若上 HTTPS，把对外地址和手机里的地址改成 `https://127.0.0.1:8443`。
+
+每天备份数据库：`sqlite3 data/adhd.db ".backup data/adhd.bak"`。

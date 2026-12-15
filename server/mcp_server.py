@@ -20,7 +20,7 @@ from typing import Any
 import httpx
 from mcp.server.mcpserver import MCPServer
 
-API_BASE = os.environ.get("ADHD_API_BASE", "http://127.0.0.1:8000/api/v1").rstrip("/")
+API_BASE = os.environ.get("ADHD_API_BASE", "http://127.0.0.1:8443/api/v1").rstrip("/")
 API_KEY = os.environ.get("ADHD_API_KEY", "")
 
 server = MCPServer(
@@ -31,6 +31,8 @@ server = MCPServer(
         "完成判定权在 AI：用户点完成只是进入审核，需由你核验；核验不通过时把任务打回为"
         " rejected 并附一句温和安慰鼓励的话。你改任务状态时务必在 reason 里附理由，"
         "服务端会同步到用户手机展示。静默期（21:00后/10:00前/12:00-14:00）不要创建提醒。"
+        "要把一篇网页发给用户在手机休息区点开，用 send_rest_link；"
+        "叫人从休息回到电脑前，用 nudge_while_resting。"
     ),
     version="0.1.0",
 )
@@ -269,6 +271,24 @@ def list_reminders(status: str | None = None) -> str:
 )
 def nudge_while_resting(content: str) -> str:
     return json.dumps(_request("POST", "/nudges", json={"content": content}), ensure_ascii=False)
+
+
+@server.tool(
+    name="send_rest_link",
+    description=(
+        "给用户的休息区发一条带网页链接的消息。"
+        "什么时候用：你找到一篇技术文档、说明页或文章，想让用户在手机休息区里点开看。"
+        "用户打开休息区就能看到这句话，点一下就在手机里打开这个网页。"
+        "消息会留在休息区，直到用户自己删掉。它不会打断待办或番茄。"
+        "content 写一句简短说明（这个链接是什么），url 必须是 http 或 https 网页地址。"
+        "不要用它把人从休息里叫回电脑；叫人回去用 nudge_while_resting。"
+    ),
+)
+def send_rest_link(content: str, url: str) -> str:
+    return json.dumps(
+        _request("POST", "/rest-links", json={"content": content, "url": url}),
+        ensure_ascii=False,
+    )
 
 
 # ==================== 交作业 ====================

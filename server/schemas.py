@@ -178,6 +178,31 @@ class NudgeOut(BaseModel):
     content: str
 
 
+class RestLinkIn(BaseModel):
+    content: str = Field(min_length=1, max_length=200)
+    url: str = Field(min_length=4, max_length=500)
+
+    @field_validator("content")
+    @classmethod
+    def _content(cls, v: str) -> str:
+        text = " ".join(v.split())
+        if not text:
+            raise ValueError("写一句说明")
+        return text[:200]
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        return RestSite(url=v, name="链接").url
+
+
+class RestLinkOut(BaseModel):
+    id: int
+    content: str
+    url: str
+    created_at: str
+
+
 # ---------- 设置 ----------
 class RestSite(BaseModel):
     url: str = Field(min_length=4, max_length=500)

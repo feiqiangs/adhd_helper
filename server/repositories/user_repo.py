@@ -51,6 +51,28 @@ class UserRepository(BaseRepository):
             row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         return dict(row) if row else None
 
+    def set_password(self, uid: int, password_hash: str) -> None:
+        with self.db.connection() as conn:
+            conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (password_hash, uid),
+            )
+
+    def set_disabled(self, uid: int, disabled: bool) -> None:
+        with self.db.connection() as conn:
+            conn.execute(
+                "UPDATE users SET disabled = ? WHERE id = ?",
+                (1 if disabled else 0, uid),
+            )
+
+    def list_accounts(self) -> list[dict]:
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                """SELECT id, username, display_name, disabled, created_at
+                   FROM users ORDER BY id"""
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def get_by_api_key(self, api_key: str) -> dict | None:
         with self.db.connection() as conn:
             row = conn.execute("SELECT * FROM users WHERE api_key = ?", (api_key,)).fetchone()

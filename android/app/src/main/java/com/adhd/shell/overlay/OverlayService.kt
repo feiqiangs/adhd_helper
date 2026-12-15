@@ -22,10 +22,9 @@ import com.adhd.shell.R
 import com.adhd.shell.reminder.ReminderChannels
 
 /**
- * 悬浮窗前台服务：常驻一个可拖动的「专」悬浮球，收到提醒时展开提醒卡片。
+ * 提醒出现时短暂显示一张悬浮卡片，几秒后自己关掉，不常驻悬浮球。
  *
  * 权限：SYSTEM_ALERT_WINDOW（TYPE_APPLICATION_OVERLAY）。
- * 前台服务保证进程优先级，小米上还需用户加电池白名单 + 自启动（在权限引导页申请）。
  */
 class OverlayService : Service() {
     companion object {
@@ -35,19 +34,7 @@ class OverlayService : Service() {
         fun canDraw(ctx: Context): Boolean =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx)
 
-        fun ensureRunning(ctx: Context) {
-            if (!canDraw(ctx)) return
-            val intent = Intent(ctx, OverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(intent)
-            } else {
-                ctx.startService(intent)
-            }
-        }
-
-        fun stop(ctx: Context) = ctx.stopService(Intent(ctx, OverlayService::class.java))
-
-        /** 显示提醒卡片（由 ReminderEngine 调用）。 */
+        /** 显示提醒卡片（由 ReminderEngine 调用）。卡片消失后服务自己退出。 */
         fun showBanner(ctx: Context, title: String, body: String, taskId: Int?) {
             val i = Intent(ctx, OverlayService::class.java).apply {
                 action = ACTION_SHOW_BANNER
@@ -64,9 +51,12 @@ class OverlayService : Service() {
         }
 
         private fun startAsForeground(ctx: Context, i: Intent) {
-            // Android 8+ 后台启动服务必须用 startForegroundService
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
-            else ctx.startService(i)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
+                else ctx.startService(i)
+            } catch (e: Exception) {
+                Log.w(TAG, "banner start failed: ${e.message}")
+            }
         }
 
         private const val ACTION_SHOW_BANNER = "com.adhd.shell.SHOW_BANNER"
@@ -77,9 +67,7 @@ class OverlayService : Service() {
     }
 
     private lateinit var wm: WindowManager
-    private var bubbleView: View? = null
     private var bannerView: View? = null
-    private var bubbleParams: WindowManager.LayoutParams? = null
     private var bannerParams: WindowManager.LayoutParams? = null
     private var bannerAutoHide: Runnable? = null
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -88,7 +76,6 @@ class OverlayService : Service() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startForeground(NOTI_ID, buildForegroundNotification())
-        if (canDraw(this)) addBubble()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -98,8 +85,9 @@ class OverlayService : Service() {
                 intent.getStringExtra(EXTRA_BODY) ?: "",
             )
             ACTION_SHOW_DEFERRED -> showBannerInternal("专注中", getString(R.string.overlay_focus_hint), autoHideMs = 2500)
+            else -> stopSelf()
         }
-        return START_STICKY // 被系统杀掉后自动重建
+        return START_NOT_STICKY
     }
 
     private fun buildForegroundNotification(): Notification {
@@ -112,10 +100,10 @@ class OverlayService : Service() {
         )
         return NotificationCompat.Builder(this, ReminderChannels.OVERLAY)
             .setSmallIcon(R.drawable.ic_stat_reminder)
-            .setContentTitle("专注提醒已就绪")
-            .setContentText("悬浮窗会在提醒时浮现在其它应用之上")
+            .setContentTitle("提醒")
+            .setContentText("这条提醒会很快消失")
             .setContentIntent(open)
-            .setOngoing(true)
+            .setOngoing(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }
@@ -139,22 +127,11 @@ class OverlayService : Service() {
         }
     }
 
-    private fun addBubble() {
-        if (bubbleView != null) return
-        val view = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
-        bubbleParams = overlayParams(140, 140, 40, 200)
-        view.setOnClickListener { openTodos() }
-        attachDrag(view, bubbleParams!!)
-        try {
-            wm.addView(view, bubbleParams)
-            bubbleView = view
-        } catch (e: Exception) {
-            Log.w(TAG, "add bubble failed: ${e.message}")
-        }
-    }
-
     private fun showBannerInternal(title: String, body: String, autoHideMs: Long = 8000L) {
-        if (!canDraw(this)) return
+        if (!canDraw(this)) {
+            stopSelf()
+            return
+        }
         bannerView?.let { runCatching { wm.removeView(it) } }
         bannerAutoHide?.let { handler.removeCallbacks(it) }
 
@@ -172,9 +149,11 @@ class OverlayService : Service() {
             bannerAutoHide = Runnable {
                 bannerView?.let { runCatching { wm.removeView(it) } }
                 bannerView = null
+                stopSelf()
             }.also { handler.postDelayed(it, autoHideMs) }
         } catch (e: Exception) {
             Log.w(TAG, "add banner failed: ${e.message}")
+            stopSelf()
         }
     }
 
@@ -210,8 +189,10 @@ class OverlayService : Service() {
     }
 
     private fun openTodos() {
+        bannerAutoHide?.let { handler.removeCallbacks(it) }
         bannerView?.let { runCatching { wm.removeView(it) } }
         bannerView = null
+        stopSelf()
         startActivity(
             Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -221,7 +202,6 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
-        bubbleView?.let { runCatching { wm.removeView(it) } }
         bannerView?.let { runCatching { wm.removeView(it) } }
         bannerAutoHide?.let { handler.removeCallbacks(it) }
         super.onDestroy()

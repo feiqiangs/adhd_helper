@@ -1,23 +1,29 @@
 """FastAPI 应用入口：集中装配中间件、错误处理、路由与静态资源。"""
 from __future__ import annotations
 
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+
+import uvicorn
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, focus, health, nudges, portal, reminders, stats, sync, tasks, ws
+from .admin_api import ADMIN_HOST, ADMIN_PORT, app as admin_app
+from .api import audit, auth, focus, health, nudges, portal, reminders, rest_links, stats, sync, tasks, ws
 from .api import settings as settings_api
 from .config import get_settings
 from .db import get_db, init_db
+from .services.account_service import AccountService
 from .errors import register_error_handlers
 from .logging_conf import get_logger, new_request_id, request_id_var, setup_logging
 
 log = get_logger(__name__)
+_admin_server: uvicorn.Server | None = None
 
 SERVER_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SERVER_DIR.parent
@@ -28,10 +34,31 @@ APP_DIR = PROJECT_ROOT / "app"
 async def lifespan(app: FastAPI):
     settings = get_settings()
     setup_logging(settings.log_level)
-    init_db()
+    db = init_db()
+    AccountService(db).seed_admin_from_env(settings.audit_username, settings.audit_password)
+    _start_local_admin()
     log.info("server started", extra={"env": settings.app_env})
     yield
+    if _admin_server is not None:
+        _admin_server.should_exit = True
     log.info("server stopped")
+
+
+def _start_local_admin() -> None:
+    """账号管理只绑本机 8444，不随公网端口暴露。"""
+    global _admin_server
+    config = uvicorn.Config(
+        admin_app,
+        host=ADMIN_HOST,
+        port=ADMIN_PORT,
+        log_level="info",
+        access_log=False,
+    )
+    server = uvicorn.Server(config)
+    server.install_signal_handlers = False
+    _admin_server = server
+    threading.Thread(target=server.run, name="localhost-admin", daemon=True).start()
+    log.info("local account admin listening on %s:%s", ADMIN_HOST, ADMIN_PORT)
 
 
 def create_app() -> FastAPI:
@@ -83,9 +110,11 @@ def create_app() -> FastAPI:
     app.include_router(stats.router)
     app.include_router(reminders.router)
     app.include_router(nudges.router)
+    app.include_router(rest_links.router)
     app.include_router(settings_api.router)
     app.include_router(sync.router)
     app.include_router(portal.router)
+    app.include_router(audit.router)
     app.include_router(ws.router)
 
     # H5 客户端：界面文件随服务端更新

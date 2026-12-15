@@ -1,11 +1,12 @@
 """认证控制器：注册、登录、当前用户。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 
 from ..config import Settings, get_settings
 from ..deps import current_user_id, get_user_repo
 from ..schemas import LoginIn, RegisterIn, TokenOut, UserOut
+from ..errors import ForbiddenError
 from ..security import COOKIE_NAME, create_access_token
 from ..services.auth_service import AuthService
 from ..services.providers import get_auth_service
@@ -13,13 +14,19 @@ from ..services.providers import get_auth_service
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
-def _token_response(user: dict, settings: Settings, response: Response) -> dict:
+def _cookie_secure(request: Request) -> bool:
+    # 按这次请求是不是 HTTPS 决定，不按 APP_ENV。
+    # 云服务器先用 http://IP:8000 试时，生产环境也能把登录态留下来。
+    return request.url.scheme == "https"
+
+
+def _token_response(user: dict, settings: Settings, response: Response, request: Request) -> dict:
     token = create_access_token(user["id"])
     # httpOnly：令牌不进 localStorage，前端 JS 读不到，防 XSS 窃取
     response.set_cookie(
         COOKIE_NAME, token, httponly=True, samesite="lax",
         max_age=settings.token_ttl_days * 86400,
-        secure=settings.app_env == "production",
+        secure=_cookie_secure(request),
     )
     return {
         "access_token": token,
@@ -30,23 +37,28 @@ def _token_response(user: dict, settings: Settings, response: Response) -> dict:
 
 @router.post("/register", response_model=TokenOut)
 def register(
-    payload: RegisterIn, response: Response, service: AuthService = Depends(get_auth_service)
+    payload: RegisterIn,
+    request: Request,
+    response: Response,
+    service: AuthService = Depends(get_auth_service),
 ):
-    user = service.register(payload.username, payload.password, payload.display_name)
-    return _token_response(user, get_settings(), response)
+    raise ForbiddenError("不开放注册。账号由管理员在服务器上添加。")
 
 
 @router.post("/login", response_model=TokenOut)
 def login(
-    payload: LoginIn, response: Response, service: AuthService = Depends(get_auth_service)
+    payload: LoginIn,
+    request: Request,
+    response: Response,
+    service: AuthService = Depends(get_auth_service),
 ):
     user = service.login(payload.username, payload.password)
-    return _token_response(user, get_settings(), response)
+    return _token_response(user, get_settings(), response, request)
 
 
 @router.post("/logout")
-def logout(response: Response):
-    response.delete_cookie(COOKIE_NAME)
+def logout(request: Request, response: Response):
+    response.delete_cookie(COOKIE_NAME, samesite="lax", secure=_cookie_secure(request))
     return {"ok": True}
 
 

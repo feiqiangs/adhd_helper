@@ -14,11 +14,16 @@ object Prefs {
     private const val K_REST_ACTIVE = "rest_session_active"
     private const val K_REST_URL = "rest_return_url"
     private const val K_REST_HISTORY = "rest_history_held"
+    private const val K_REST_SITES = "rest_sites_local"
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
+    /** 用户在手机上保存过的地址。没填过就是 null，不能拿模拟器地址冒充。 */
+    fun savedServer(ctx: Context): String? =
+        sp(ctx).getString(K_SERVER, null)?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+
     fun getServer(ctx: Context, default: String): String =
-        sp(ctx).getString(K_SERVER, default) ?: default
+        savedServer(ctx) ?: default
 
     fun setServer(ctx: Context, url: String) {
         sp(ctx).edit().putString(K_SERVER, url.trimEnd('/')).apply()
@@ -26,6 +31,7 @@ object Prefs {
 
     fun getToken(ctx: Context): String? = sp(ctx).getString(K_TOKEN, null)
     fun setToken(ctx: Context, token: String) = sp(ctx).edit().putString(K_TOKEN, token).apply()
+    fun clearToken(ctx: Context) = sp(ctx).edit().remove(K_TOKEN).apply()
 
     /** 专注截止时间戳（毫秒）；0 表示当前不在专注。 */
     fun getFocusUntil(ctx: Context): Long = sp(ctx).getLong(K_FOCUS_UNTIL, 0L)
@@ -55,4 +61,10 @@ object Prefs {
     fun restHistoryHeld(ctx: Context): Boolean = sp(ctx).getBoolean(K_REST_HISTORY, false)
     fun setRestHistoryHeld(ctx: Context, held: Boolean) =
         sp(ctx).edit().putBoolean(K_REST_HISTORY, held).apply()
+
+    /** 休息区收藏。键不存在表示还没在这台手机上建立本地列表。 */
+    fun hasRestSites(ctx: Context): Boolean = sp(ctx).contains(K_REST_SITES)
+    fun getRestSitesJson(ctx: Context): String = sp(ctx).getString(K_REST_SITES, "[]") ?: "[]"
+    fun setRestSitesJson(ctx: Context, json: String) =
+        sp(ctx).edit().putString(K_REST_SITES, json).apply()
 }

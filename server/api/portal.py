@@ -12,15 +12,15 @@ from ..deps import current_user_id, get_user_repo
 router = APIRouter(prefix="/portal", tags=["portal"])
 
 
-def _mcp_config(api_key: str, host: str, port: int, token: str) -> dict:
-    """MCP 以 stdio 方式运行本地脚本，脚本通过 API Key 调用服务端 HTTP 接口。"""
+def _mcp_config(api_key: str, base: str) -> dict:
+    """MCP 以 stdio 方式运行本地脚本，脚本通过域名调用服务端 HTTP 接口。"""
     return {
         "mcpServers": {
             "adhd": {
                 "command": "python",
                 "args": ["-m", "server.mcp_server"],
                 "env": {
-                    "ADHD_API_BASE": f"http://{host}:{port}/api/v1",
+                    "ADHD_API_BASE": f"{base}/api/v1",
                     "ADHD_API_KEY": api_key,
                 },
             }
@@ -37,9 +37,10 @@ def portal(
 ):
     user = users.get_by_id(uid)
     api_key = user["api_key"]
-    base = f"http://{settings.api_host}:{settings.api_port}/api/v1"
-    # 页面自身也用 API Key 演示即可；MCP 配置里塞的是 api_key
-    mcp_cfg = _mcp_config(api_key, settings.api_host, settings.api_port, "")
+    # 优先用对外域名。没配时才退回浏览器这次打开的地址，这样 IP 直连也能复制到可用配置。
+    origin = settings.public_base or str(request.base_url).rstrip("/")
+    base = f"{origin}/api/v1"
+    mcp_cfg = _mcp_config(api_key, origin)
 
     # 从 Cookie 取 token 供 curl 示例展示
     token = request.cookies.get("adhd_token", "<ACCESS_TOKEN>")

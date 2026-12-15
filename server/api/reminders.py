@@ -16,7 +16,7 @@ async def create_reminder(
     uid: int = Depends(current_user_id),
     service=Depends(get_reminder_service),
 ):
-    return service.create(
+    return await service.create_and_push(
         uid, payload.task_id, payload.content, payload.trigger_at.isoformat(), "user"
     )
 

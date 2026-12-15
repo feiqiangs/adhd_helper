@@ -13,23 +13,35 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.adhd.shell.bridge.WebAppInterface
-import com.adhd.shell.overlay.OverlayService
 import com.adhd.shell.permission.PermissionGuideActivity
+import com.adhd.shell.reminder.ReminderEngine
+import com.adhd.shell.reminder.ReminderSurface
 import com.adhd.shell.sync.WsClient
 import com.adhd.shell.util.Prefs
+import com.adhd.shell.util.RestSites
+import com.adhd.shell.util.ServerAddress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * 原生薄壳：只加载 H5 界面（/app），并把原生能力（悬浮窗/强提醒/计时）经 JS Bridge 暴露给 H5。
@@ -40,6 +52,8 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_GOTO = "goto"
         const val EXTRA_GOTO_TODO = "todo"
         const val EXTRA_SESSION = "session_kind"
+        /** Debug only: am start … --es open_url https://example.com */
+        const val EXTRA_OPEN_URL = "open_url"
         private const val TAG = "MainActivity"
         private val APP_PAGES = setOf("todo", "pomodoro", "rest", "history", "milestone")
     }
@@ -49,10 +63,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var externalBar: View
     private lateinit var externalHost: TextView
     private lateinit var pageBack: View
+    private lateinit var externalStar: TextView
     private lateinit var externalNav: LinearLayout
+    private val savedPageUrls = mutableSetOf<String>()
+    private lateinit var serverSetup: View
+    private lateinit var serverInput: EditText
+    private lateinit var serverError: TextView
+    private lateinit var serverConnect: Button
     private var clearHistoryOnAppReturn = false
     private var pendingPage: String? = null
     private var pendingSession: String? = null
+    private lateinit var shellReminder: View
+    private lateinit var shellReminderBody: TextView
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,8 +86,27 @@ class MainActivity : AppCompatActivity() {
         externalHost = findViewById(R.id.external_host)
         pageBack = findViewById(R.id.external_page_back)
         pageBack.setOnClickListener { goBackOnePage() }
+        externalStar = findViewById(R.id.external_star)
+        externalStar.setOnClickListener { toggleSavedPage() }
         findViewById<View>(R.id.external_back).setOnClickListener { returnToApp(null) }
         externalNav = findViewById(R.id.external_nav)
+        serverSetup = findViewById(R.id.server_setup)
+        serverInput = findViewById(R.id.server_input)
+        serverError = findViewById(R.id.server_error)
+        serverConnect = findViewById(R.id.server_connect)
+        serverConnect.setOnClickListener { connectServer() }
+        shellReminder = findViewById(R.id.shell_reminder)
+        shellReminderBody = findViewById(R.id.shell_reminder_body)
+        findViewById<View>(R.id.shell_reminder_dismiss).setOnClickListener {
+            // 忽略：关掉弹层，网页继续留着。
+            shellReminder.visibility = View.GONE
+        }
+        findViewById<View>(R.id.shell_reminder_goto).setOnClickListener {
+            shellReminder.visibility = View.GONE
+            Prefs.setRestReturnUrl(this, null)
+            Prefs.setRestHistoryHeld(this, false)
+            returnToApp("todo")
+        }
         for (i in 0 until externalNav.childCount) {
             val item = externalNav.getChildAt(i)
             item.setOnClickListener {
@@ -84,6 +125,16 @@ class MainActivity : AppCompatActivity() {
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (serverSetup.visibility == View.VISIBLE) {
+                    if (baseUrl().isNotBlank() && !webView.url.isNullOrBlank()) {
+                        serverSetup.visibility = View.GONE
+                        return
+                    }
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                    return
+                }
                 if (isExternalPage()) {
                     if (canGoBackToPage()) goBackOnePage() else returnToApp(null)
                     return
@@ -100,11 +151,16 @@ class MainActivity : AppCompatActivity() {
             }
         })
         configureWebView()
+        ReminderEngine.setInAppDelivery { req ->
+            runOnUiThread { deliverInAppReminder(req.body.ifBlank { req.title }) }
+        }
+        startContent()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
         val s = webView.settings
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
         s.databaseEnabled = true
@@ -152,6 +208,17 @@ class MainActivity : AppCompatActivity() {
                 // 站内 pushState 不会走 onPageFinished，返回按钮要跟着历史记录更新。
                 updateExternalBar(url ?: view?.url)
             }
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError,
+            ) {
+                if (!request.isForMainFrame) return
+                val failed = request.url?.toString().orEmpty()
+                val base = baseUrl()
+                if (base.isBlank() || !failed.startsWith(base)) return
+                showServerSetup(base, getString(R.string.server_unreachable))
+            }
         }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -179,14 +246,76 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
         }
-        loadApp()
     }
 
-    private fun baseUrl(): String = Prefs.getServer(this, BuildConfig.SERVER_BASE_URL)
+    /** 模拟器调试包自带宿主机地址。真机安装包要等用户填上云服务器。 */
+    private fun startContent() {
+        val saved = Prefs.savedServer(this)
+        if (!saved.isNullOrBlank() || BuildConfig.SERVER_BASE_URL.isNotBlank()) {
+            loadApp()
+        } else {
+            showServerSetup("", null)
+        }
+    }
+
+    private fun showServerSetup(prefill: String, error: String?) {
+        serverSetup.visibility = View.VISIBLE
+        refreshInAppReminderGate()
+        if (serverInput.text.isNullOrBlank() && prefill.isNotBlank()) {
+            serverInput.setText(prefill)
+            serverInput.setSelection(serverInput.text?.length ?: 0)
+        }
+        if (error.isNullOrBlank()) {
+            serverError.text = ""
+            serverError.visibility = View.GONE
+        } else {
+            serverError.text = error
+            serverError.visibility = View.VISIBLE
+        }
+    }
+
+    private fun connectServer() {
+        val normalized = ServerAddress.normalize(serverInput.text?.toString().orEmpty())
+        if (normalized == null) {
+            showServerSetup(
+                serverInput.text?.toString().orEmpty(),
+                "请填写域名或 IP，例如 127.0.0.1:8443",
+            )
+            return
+        }
+        serverInput.setText(normalized)
+        serverInput.setSelection(normalized.length)
+        serverConnect.isEnabled = false
+        serverConnect.text = getString(R.string.server_connecting)
+        lifecycleScope.launch {
+            val message = withContext(Dispatchers.IO) { ServerAddress.probe(normalized) }
+            serverConnect.isEnabled = true
+            serverConnect.text = getString(R.string.server_connect)
+            if (message == null) {
+                Prefs.setServer(this@MainActivity, normalized)
+                loadApp()
+            } else {
+                showServerSetup(normalized, message)
+            }
+        }
+    }
+
+    private fun baseUrl(): String {
+        val saved = Prefs.savedServer(this)
+        if (!saved.isNullOrBlank()) return saved
+        return BuildConfig.SERVER_BASE_URL.trimEnd('/')
+    }
 
     fun loadApp() {
+        val base = baseUrl()
+        if (base.isBlank()) {
+            showServerSetup("", "请先填写服务器地址")
+            return
+        }
+        serverSetup.visibility = View.GONE
+        refreshInAppReminderGate()
         // 查询串用来避开 WebView 里缓存的旧首页，页面本身仍是 /app。
-        webView.loadUrl(baseUrl() + "/app?shell=5")
+        webView.loadUrl(base + "/app?shell=6")
     }
 
     private fun appHost(): String? = Uri.parse(baseUrl()).host
@@ -215,16 +344,101 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateExternalBar(url: String?) {
         val external = isExternalUrl(url)
+        val opening = external && externalBar.visibility != View.VISIBLE
         externalBar.visibility = if (external) View.VISIBLE else View.GONE
         externalNav.visibility = if (external) View.VISIBLE else View.GONE
         pageBack.visibility = if (external && canGoBackToPage()) View.VISIBLE else View.GONE
         if (external) {
             externalHost.text = Uri.parse(url).host.orEmpty()
             styleExternalNav("rest")
+            paintStar(url)
+            if (opening) refreshSavedPages()
             if (Prefs.isRestSessionActive(this) && !url.isNullOrBlank()) {
                 Prefs.setRestReturnUrl(this, url)
             }
         }
+        refreshInAppReminderGate()
+    }
+
+    /** 站内页 → IN_APP；休息区外链 → EXTERNAL；其余由 onPause/onStop 标成 BACKGROUND。 */
+    private fun refreshInAppReminderGate() {
+        if (!::webView.isInitialized) {
+            ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
+            return
+        }
+        if (serverSetup.visibility == View.VISIBLE) {
+            ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
+            return
+        }
+        ReminderEngine.setSurface(
+            if (isExternalPage()) ReminderSurface.EXTERNAL else ReminderSurface.IN_APP,
+        )
+    }
+
+    private fun deliverInAppReminder(text: String) {
+        if (!::webView.isInitialized) return
+        val msg = text.ifBlank { "该看看待办啦" }
+        // 外链页：盖在网页上弹壳内卡，不整页切到待办；忽略后继续看网页。
+        if (isExternalPage()) {
+            showShellReminder(msg)
+            return
+        }
+        val payload = JSONObject.quote(msg)
+        webView.evaluateJavascript(
+            "if(window.__adhdShowReminder) window.__adhdShowReminder($payload)",
+            null,
+        )
+    }
+
+    private fun showShellReminder(text: String) {
+        if (!::shellReminder.isInitialized) return
+        shellReminderBody.text = text
+        shellReminder.visibility = View.VISIBLE
+    }
+
+    private fun paintStar(url: String?) {
+        val saved = RestSites.normalize(url.orEmpty())?.let { savedPageUrls.contains(it) } == true
+        externalStar.text = if (saved) "★" else "☆"
+        externalStar.setTextColor(if (saved) Color.parseColor("#FFE08A") else Color.WHITE)
+    }
+
+    private fun refreshSavedPages() {
+        lifecycleScope.launch {
+            val urls = withContext(Dispatchers.IO) { RestSites.savedUrls(this@MainActivity) }
+            savedPageUrls.clear()
+            savedPageUrls.addAll(urls)
+            if (isExternalPage()) paintStar(webView.url)
+        }
+    }
+
+    private fun toggleSavedPage() {
+        val pageUrl = webView.url ?: return
+        if (!isExternalUrl(pageUrl) || !externalStar.isEnabled) return
+        val title = webView.title
+        externalStar.isEnabled = false
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { RestSites.toggle(this@MainActivity, pageUrl, title) }
+            externalStar.isEnabled = true
+            when (result) {
+                is RestSites.Toggle.Saved -> {
+                    savedPageUrls.clear()
+                    savedPageUrls.addAll(result.urls)
+                    toast(getString(R.string.external_star_saved))
+                }
+                is RestSites.Toggle.Removed -> {
+                    savedPageUrls.clear()
+                    savedPageUrls.addAll(result.urls)
+                    toast(getString(R.string.external_star_removed))
+                }
+                RestSites.Toggle.Full -> toast(getString(R.string.external_star_full))
+                is RestSites.Toggle.Failed -> toast(result.message)
+            }
+            if (isExternalPage()) paintStar(webView.url)
+        }
+    }
+
+    private fun toast(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
     /** 清掉留在应用页后面的外链历史。当前如果就在网页上，不动。 */
@@ -324,12 +538,24 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (Prefs.getToken(this) != null) {
-            OverlayService.ensureRunning(this)
-            WsClient.ensureConnected(this)
-        }
+        if (::webView.isInitialized) webView.onResume()
+        if (Prefs.getToken(this) != null) WsClient.ensureConnected(this)
         handleIntent(intent)
         takeSessionIntent(intent)
+        refreshInAppReminderGate()
+    }
+
+    override fun onPause() {
+        ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
+        if (::webView.isInitialized) webView.onPause()
+        super.onPause()
+    }
+
+    /** 离开应用就断开原生长连接。回到前台时 onResume 会再连。 */
+    override fun onStop() {
+        ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
+        WsClient.disconnect()
+        super.onStop()
     }
 
     private fun handleIntent(i: Intent?) {
@@ -338,6 +564,15 @@ class MainActivity : AppCompatActivity() {
                 "window.location.hash='#todo'; if(window.__adhdGotoTodo) window.__adhdGotoTodo();", null
             )
         }
+        if (BuildConfig.DEBUG) {
+            val openUrl = i?.getStringExtra(EXTRA_OPEN_URL)?.takeIf { isExternalUrl(it) }
+            if (openUrl != null) {
+                i.removeExtra(EXTRA_OPEN_URL)
+                Prefs.setRestSessionActive(this, true)
+                Prefs.setRestReturnUrl(this, openUrl)
+                webView.loadUrl(openUrl)
+            }
+        }
     }
 
     fun openPermissionGuide() {
@@ -345,6 +580,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
+        ReminderEngine.setInAppDelivery(null)
         WsClient.setEventListener { _, _ -> }
         super.onDestroy()
     }

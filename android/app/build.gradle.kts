@@ -1,26 +1,52 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(keystorePropertiesFile.inputStream())
 }
 
 android {
     namespace = "com.adhd.shell"
     compileSdk = 35
 
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.adhd.shell"
         minSdk = 26          // 悬浮窗 TYPE_APPLICATION_OVERLAY 需要 26+
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-prototype"
-        // 服务端地址：真机调试改为云服务器地址；10.0.2.2 是模拟器访问宿主机
-        buildConfigField("String", "SERVER_BASE_URL", "\"http://10.0.2.2:8000\"")
+        versionCode = 5
+        versionName = "0.3.2"
     }
 
     buildTypes {
+        debug {
+            // 模拟器访问宿主机。真机安装包不带这个地址，打开后自己填。
+            buildConfigField("String", "SERVER_BASE_URL", "\"http://10.0.2.2:8000\"")
+        }
         release {
+            // 域名解析变了也不用重装。连不上时仍可改成 http://IP:8443。
+            buildConfigField("String", "SERVER_BASE_URL", "\"http://127.0.0.1:8443\"")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {

@@ -66,6 +66,17 @@
       save(c);
     },
 
+    /** 休息区收藏。没存过是 null，存过空列表也要保留，避免被默认链接盖回去。 */
+    getRestSites() {
+      const list = load().restSites;
+      return Array.isArray(list) ? list : null;
+    },
+    saveRestSites(list) {
+      const c = load();
+      c.restSites = list;
+      save(c);
+    },
+
     getDailyStats() {
       const c = load();
       return c.dailyStats || { days: {}, sync: { day: '', count: 0, lastAt: 0 }, backfilled: false };

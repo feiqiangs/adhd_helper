@@ -93,6 +93,10 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .task-card.recommended .task-title{font-size:19px;font-weight:700}
 .task-desc{font-size:13px;color:var(--ink-soft);line-height:1.5;margin-top:4px}
 .task-meta{font-size:12px;color:#9aa0b0;margin-top:10px;display:flex;gap:14px}
+.task-due{font-size:12px;margin-top:6px;line-height:1.4}
+.task-due.due-normal{color:#9aa0b0}
+.task-due.due-soon{color:#e0941a}
+.task-due.due-over{color:#8a5a32}
 .reject-note{margin-top:10px;font-size:13px;color:var(--danger);background:#fff6f4;
   padding:9px 12px;border-radius:10px;line-height:1.5}
 .empty-state{text-align:center;padding:60px 20px;color:var(--ink-soft)}
@@ -163,6 +167,13 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .rest-timer{font-size:40px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin-bottom:16px}
 .btn-secondary{background:var(--accent-soft);color:var(--accent);border:none;border-radius:12px;
   padding:12px 20px;font-size:15px;font-weight:600;width:100%}
+.rest-inbox{margin-top:22px}
+.rest-link-row{display:flex;align-items:stretch;gap:8px;margin-bottom:8px}
+.rest-link{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  text-align:left;padding:12px 14px;border-radius:12px;background:#fafaff;text-decoration:none;color:var(--ink)}
+.rest-link-text{font-size:14px;font-weight:600;line-height:1.4}
+.rest-link-host{font-size:12px;color:var(--ink-soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rest-link-del{width:36px;border:none;border-radius:12px;background:#fafaff;color:var(--ink-soft);font-size:18px;padding:0}
 .rest-sites{margin-top:24px}
 .rest-site-title{font-size:13px;color:var(--ink-soft);margin-bottom:12px}
 .rest-site-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -180,6 +191,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .rest-site-form button{width:auto;padding:11px 16px;white-space:nowrap}
 .site-ico{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;
   justify-content:center;color:#fff;font-weight:700;font-size:16px}
+.site-name{max-width:100%;font-size:12px;line-height:1.3;text-align:center;word-break:break-all}
 .site-ico.bili{background:#fb7299}.site-ico.xhs{background:#ff2442}.site-ico.dy{background:#161823}
 .back-focus{margin-top:20px}
 .rest-blocked{text-align:center;padding:60px 20px;color:var(--ink-soft)}
@@ -223,6 +235,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .delta-flat{color:#9aa0b0;font-weight:500}
 .delta-down{color:#c2410c;font-weight:700}
 .milestone-note{font-size:12px;color:#9aa0b0;text-align:center;line-height:1.6;margin-top:22px;padding:0 16px}
+.logout-link{display:block;margin:36px auto 4px;padding:8px 12px;background:none;border:none;
+  color:#9aa0b0;font-size:13px;text-decoration:underline;text-underline-offset:3px}
 
 /* ---------- 弹层 ---------- */
 .sheet{position:fixed;inset:0;z-index:50}
