@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.adhd.shell.bridge.WebAppInterface
 import com.adhd.shell.permission.PermissionGuideActivity
+import com.adhd.shell.reminder.AlarmReceiver
 import com.adhd.shell.reminder.ReminderEngine
 import com.adhd.shell.reminder.ReminderSurface
 import com.adhd.shell.sync.WsClient
@@ -75,6 +76,11 @@ class MainActivity : AppCompatActivity() {
     private var pendingSession: String? = null
     private lateinit var shellReminder: View
     private lateinit var shellReminderBody: TextView
+    private lateinit var shellReminderIco: TextView
+    private lateinit var shellReminderDismiss: Button
+    private lateinit var shellReminderGoto: Button
+    /** reminder = 普通待办提醒；session-rest = 休息到点（外链上不切页）。 */
+    private var shellOverlayMode: String = "reminder"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,16 +103,11 @@ class MainActivity : AppCompatActivity() {
         serverConnect.setOnClickListener { connectServer() }
         shellReminder = findViewById(R.id.shell_reminder)
         shellReminderBody = findViewById(R.id.shell_reminder_body)
-        findViewById<View>(R.id.shell_reminder_dismiss).setOnClickListener {
-            // 忽略：关掉弹层，网页继续留着。
-            shellReminder.visibility = View.GONE
-        }
-        findViewById<View>(R.id.shell_reminder_goto).setOnClickListener {
-            shellReminder.visibility = View.GONE
-            Prefs.setRestReturnUrl(this, null)
-            Prefs.setRestHistoryHeld(this, false)
-            returnToApp("todo")
-        }
+        shellReminderIco = findViewById(R.id.shell_reminder_ico)
+        shellReminderDismiss = findViewById(R.id.shell_reminder_dismiss)
+        shellReminderGoto = findViewById(R.id.shell_reminder_goto)
+        shellReminderDismiss.setOnClickListener { onShellOverlayDismiss() }
+        shellReminderGoto.setOnClickListener { onShellOverlayGoto() }
         for (i in 0 until externalNav.childCount) {
             val item = externalNav.getChildAt(i)
             item.setOnClickListener {
@@ -133,6 +134,12 @@ class MainActivity : AppCompatActivity() {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
                     isEnabled = true
+                    return
+                }
+                if (::shellReminder.isInitialized && shellReminder.visibility == View.VISIBLE) {
+                    // 休息到点：返回键等同「延迟休息」，继续留在当前网页。
+                    if (shellOverlayMode == "session-rest") onShellOverlayDismiss()
+                    else shellReminder.visibility = View.GONE
                     return
                 }
                 if (isExternalPage()) {
@@ -201,6 +208,7 @@ class MainActivity : AppCompatActivity() {
                         Prefs.setRestHistoryHeld(this@MainActivity, false)
                     }
                     openPendingPage()
+                    deliverSessionBridge()
                     deliverPendingSession()
                 }
             }
@@ -392,8 +400,88 @@ class MainActivity : AppCompatActivity() {
 
     private fun showShellReminder(text: String) {
         if (!::shellReminder.isInitialized) return
+        shellOverlayMode = "reminder"
+        shellReminderIco.text = "⏰"
         shellReminderBody.text = text
+        shellReminderDismiss.text = getString(R.string.shell_reminder_dismiss)
+        shellReminderGoto.text = getString(R.string.shell_reminder_goto)
         shellReminder.visibility = View.VISIBLE
+    }
+
+    /** 休息到点且仍在外链：盖在当前网页上，不切回 /app。 */
+    private fun showShellRestDone() {
+        if (!::shellReminder.isInitialized) return
+        shellOverlayMode = "session-rest"
+        shellReminderIco.text = "☕"
+        shellReminderBody.text = getString(R.string.shell_session_rest_body)
+        shellReminderDismiss.text = getString(R.string.shell_session_rest_dismiss)
+        shellReminderGoto.text = getString(R.string.shell_session_rest_goto)
+        shellReminder.visibility = View.VISIBLE
+    }
+
+    private fun onShellOverlayDismiss() {
+        if (!::shellReminder.isInitialized) return
+        shellReminder.visibility = View.GONE
+        if (shellOverlayMode == "session-rest") {
+            // 延迟休息：重开一段计时，网页不动。
+            extendRestOnExternal()
+        }
+        shellOverlayMode = "reminder"
+    }
+
+    private fun onShellOverlayGoto() {
+        if (!::shellReminder.isInitialized) return
+        shellReminder.visibility = View.GONE
+        val mode = shellOverlayMode
+        shellOverlayMode = "reminder"
+        if (mode == "session-rest") {
+            // 返回工作：这时才离开当前网页，并让 H5 静默结账。
+            val minutes = Prefs.getRestLastMinutes(this)
+            Prefs.setRestSessionActive(this, false)
+            Prefs.setRestReturnUrl(this, null)
+            Prefs.setRestHistoryHeld(this, false)
+            Prefs.setSessionBridge(
+                this,
+                JSONObject()
+                    .put("action", "finish_silent")
+                    .put("kind", "rest")
+                    .put("minutes", minutes)
+                    .toString(),
+            )
+            returnToApp("pomodoro")
+            return
+        }
+        Prefs.setRestReturnUrl(this, null)
+        Prefs.setRestHistoryHeld(this, false)
+        returnToApp("todo")
+    }
+
+    private fun extendRestOnExternal() {
+        val minutes = Prefs.getRestLastMinutes(this)
+        val now = System.currentTimeMillis()
+        val ends = now + minutes * 60_000L
+        Prefs.setRestSessionActive(this, true)
+        Prefs.setFocusUntil(this, 0L)
+        AlarmReceiver.cancel(this, "session:rest")
+        AlarmReceiver.schedule(
+            this,
+            id = "session:rest",
+            title = "休息时间到了",
+            body = "可以再歇一会，或回到工作",
+            taskId = null,
+            triggerAtMs = ends,
+        )
+        Prefs.setSessionBridge(
+            this,
+            JSONObject()
+                .put("action", "resume")
+                .put("kind", "rest")
+                .put("minutes", minutes)
+                .put("startedAt", now)
+                .put("endsAt", ends)
+                .toString(),
+        )
+        webView.url?.takeIf { isExternalUrl(it) }?.let { Prefs.setRestReturnUrl(this, it) }
     }
 
     private fun paintStar(url: String?) {
@@ -500,21 +588,50 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** 外链上点过延迟/返回后，回到 /app 时把计时状态交给 H5。 */
+    private fun deliverSessionBridge() {
+        val raw = Prefs.getSessionBridge(this) ?: return
+        Prefs.setSessionBridge(this, null)
+        val payload = JSONObject.quote(raw)
+        webView.evaluateJavascript(
+            """
+            (function(){
+              try {
+                var p = JSON.parse($payload);
+                if (p && p.action === 'finish_silent') {
+                  try { localStorage.removeItem('adhd_active_session'); } catch (e) {}
+                }
+                if (window.__adhdApplyNativeSession) window.__adhdApplyNativeSession(p);
+              } catch (e) {}
+            })()
+            """.trimIndent(),
+            null,
+        )
+    }
+
     private fun takeSessionIntent(i: Intent?) {
         val kind = i?.getStringExtra(EXTRA_SESSION)?.takeIf { it == "rest" || it == "focus" } ?: return
         i.removeExtra(EXTRA_SESSION)
-        pendingSession = kind
-        if (!::webView.isInitialized) return
+        if (!::webView.isInitialized) {
+            pendingSession = kind
+            return
+        }
         if (isExternalPage()) {
             if (kind == "rest") {
+                // 外链上休息到点：弹壳内卡，不切走页面。
                 webView.url?.takeIf { isExternalUrl(it) }?.let { Prefs.setRestReturnUrl(this, it) }
-                Prefs.setRestHistoryHeld(this, true)
-                returnToApp("rest", keepHistory = true)
+                Prefs.setRestSessionActive(this, false)
+                pendingSession = null
+                val nm = getSystemService(android.app.NotificationManager::class.java)
+                nm?.cancel("session:rest".hashCode())
+                showShellRestDone()
             } else {
+                pendingSession = kind
                 returnToApp("pomodoro")
             }
-        } else if (!webView.url.isNullOrBlank()) {
-            deliverPendingSession()
+        } else {
+            pendingSession = kind
+            if (!webView.url.isNullOrBlank()) deliverPendingSession()
         }
     }
 

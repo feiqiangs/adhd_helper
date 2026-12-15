@@ -14,6 +14,8 @@ object Prefs {
     private const val K_REST_ACTIVE = "rest_session_active"
     private const val K_REST_URL = "rest_return_url"
     private const val K_REST_HISTORY = "rest_history_held"
+    private const val K_REST_MINUTES = "rest_last_minutes"
+    private const val K_SESSION_BRIDGE = "session_bridge_json"
     private const val K_REST_SITES = "rest_sites_local"
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -49,7 +51,7 @@ object Prefs {
     fun setRestSessionActive(ctx: Context, active: Boolean) =
         sp(ctx).edit().putBoolean(K_REST_ACTIVE, active).apply()
 
-    /** 这次休息里最后打开的外链。点「延迟休息」时跳回去。 */
+    /** 这次休息里最后打开的外链。返回工作时清掉；延迟休息不再靠它切页。 */
     fun getRestReturnUrl(ctx: Context): String? = sp(ctx).getString(K_REST_URL, null)?.takeIf { it.isNotBlank() }
     fun setRestReturnUrl(ctx: Context, url: String?) {
         val edit = sp(ctx).edit()
@@ -61,6 +63,23 @@ object Prefs {
     fun restHistoryHeld(ctx: Context): Boolean = sp(ctx).getBoolean(K_REST_HISTORY, false)
     fun setRestHistoryHeld(ctx: Context, held: Boolean) =
         sp(ctx).edit().putBoolean(K_REST_HISTORY, held).apply()
+
+    /** 最近一次休息时长，壳内「延迟休息」按这个重开。 */
+    fun getRestLastMinutes(ctx: Context): Int = sp(ctx).getInt(K_REST_MINUTES, 5).coerceIn(1, 180)
+    fun setRestLastMinutes(ctx: Context, minutes: Int) =
+        sp(ctx).edit().putInt(K_REST_MINUTES, minutes.coerceIn(1, 180)).apply()
+
+    /**
+     * 外链上处理完休息到点后，回到 /app 时交给 H5 的指令。
+     * JSON：action=resume|finish_silent，附带 kind/minutes/startedAt/endsAt。
+     */
+    fun getSessionBridge(ctx: Context): String? =
+        sp(ctx).getString(K_SESSION_BRIDGE, null)?.takeIf { it.isNotBlank() }
+    fun setSessionBridge(ctx: Context, json: String?) {
+        val edit = sp(ctx).edit()
+        if (json.isNullOrBlank()) edit.remove(K_SESSION_BRIDGE) else edit.putString(K_SESSION_BRIDGE, json)
+        edit.apply()
+    }
 
     /** 休息区收藏。键不存在表示还没在这台手机上建立本地列表。 */
     fun hasRestSites(ctx: Context): Boolean = sp(ctx).contains(K_REST_SITES)

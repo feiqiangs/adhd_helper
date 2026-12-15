@@ -80,6 +80,7 @@ class WebAppInterface(private val activity: MainActivity) {
         } else {
             Prefs.setFocusUntil(ctx, 0L)
             Prefs.setRestSessionActive(ctx, true)
+            Prefs.setRestLastMinutes(ctx, mins)
         }
         AlarmReceiver.cancel(ctx, "session:$safe")
         AlarmReceiver.schedule(
