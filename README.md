@@ -109,9 +109,9 @@ sudo ./scripts/install-server.sh
 ./scripts/start-server.sh --foreground
 ```
 
-对外地址是 `http://127.0.0.1:8443`。手机、审计页和 MCP 都走这个域名。同一端口用 `http://<公网IP>:8443` 也能访问。云厂商安全组要放行 TCP 8443。
+对外地址写在 `.env` 的 `PUBLIC_BASE_URL`（例如 `http://你的域名:8443` 或 `http://<公网IP>:8443`）。手机、审计页和 MCP 都用这个地址。云厂商安全组要放行 TCP 8443。
 
-审计页是 `http://127.0.0.1:8443/audit`。安装脚本会用 `.env` 里的管理员账号创建第一位管理员，并打印一次密码。
+审计页是 `${PUBLIC_BASE_URL}/audit`。安装脚本会用 `.env` 里的管理员账号创建第一位管理员，并打印一次密码。
 
 不开放自行注册。APP 账号和管理员都只能在后端这台机器上添加或删除：
 
@@ -125,6 +125,6 @@ sudo ./scripts/install-server.sh
 
 脚本只访问 `127.0.0.1:8444`。这个端口不要放进安全组。
 
-还没配域名证书时直接用 HTTP 即可。以后若上 HTTPS，把对外地址和手机里的地址改成 `https://127.0.0.1:8443`。
+还没配域名证书时直接用 HTTP 即可。以后若上 HTTPS，把 `.env` 的 `PUBLIC_BASE_URL` 和手机里填的地址改成 `https://…`。
 
 每天备份数据库：`sqlite3 data/adhd.db ".backup data/adhd.bak"`。

@@ -290,7 +290,7 @@ class MainActivity : AppCompatActivity() {
         if (normalized == null) {
             showServerSetup(
                 serverInput.text?.toString().orEmpty(),
-                "请填写域名或 IP，例如 127.0.0.1:8443",
+                "请填写域名或 IP，例如 example.com:8443",
             )
             return
         }

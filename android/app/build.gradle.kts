@@ -40,8 +40,14 @@ android {
             buildConfigField("String", "SERVER_BASE_URL", "\"http://10.0.2.2:8000\"")
         }
         release {
-            // 域名解析变了也不用重装。连不上时仍可改成 http://IP:8443。
-            buildConfigField("String", "SERVER_BASE_URL", "\"http://127.0.0.1:8443\"")
+            // 默认不写死公网地址（避免进仓库）。本机打包可：
+            // ./gradlew :app:assembleRelease -PADHD_SERVER_BASE_URL=http://你的域名:8443
+            // 没传则打开后由用户填写。
+            val releaseServer = (project.findProperty("ADHD_SERVER_BASE_URL") as String?)
+                ?.trim()
+                ?.trimEnd('/')
+                .orEmpty()
+            buildConfigField("String", "SERVER_BASE_URL", "\"$releaseServer\"")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (keystorePropertiesFile.exists()) {

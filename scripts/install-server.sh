@@ -106,7 +106,7 @@ if [[ ! -f "$ROOT/.env" ]]; then
   tmp="$(mktemp)"
   cat > "$tmp" <<EOF
 # 由 scripts/install-server.sh 生成。
-# 域名 http://127.0.0.1:8443 和 http://公网IP:8443 都能访问。
+# PUBLIC_BASE_URL 请改成你的公网域名或 IP，例如 http://your.example:8443
 APP_ENV=production
 SECRET_KEY=${secret}
 DATABASE_PATH=./data/adhd.db
@@ -129,7 +129,7 @@ EOF
   fi
   echo "已写入 $ROOT/.env（含随机 SECRET_KEY，没有打印出来）"
   echo "审计页账号 admin，密码：${audit_pass}"
-  echo "密码也写在 .env 的 AUDIT_PASSWORD。页面是 http://127.0.0.1:8443/audit"
+  echo "密码也写在 .env 的 AUDIT_PASSWORD。审计页：\${PUBLIC_BASE_URL}/audit（先在 .env 里改好公网地址）"
   echo "添加账号只在这台机器上执行 ./scripts/account ，它访问 127.0.0.1:8444，不要把 8444 暴露到公网。"
 else
   echo "已有 .env，不覆盖。"
@@ -205,11 +205,10 @@ fi
 
 cat <<EOF
 
-手机、审计页和 MCP 使用：
-  http://example.com:${PORT}
-同一端口也可以直接用 IP：
-  http://<这台机器的公网 IP>:${PORT}
-审计页：http://example.com:${PORT}/audit
+请把 .env 里的 PUBLIC_BASE_URL 改成对外地址，例如：
+  http://你的域名:${PORT}
+  或 http://<公网IP>:${PORT}
+审计页：\${PUBLIC_BASE_URL}/audit
 
 云厂商安全组要放行 TCP ${PORT}。只放行系统防火墙不够，控制台里的安全组才是公网入口。
 EOF

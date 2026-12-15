@@ -41,7 +41,7 @@ object ServerAddress {
                 else "这个地址有响应，但不是专注一下的服务"
             }
         } catch (_: SSLException) {
-            "证书校验失败。还没配域名证书时，请用 http://127.0.0.1:8443"
+            "证书校验失败。还没配域名证书时，请用 http://域名或IP:8443"
         } catch (_: Exception) {
             "连不上这个地址。请检查 IP、端口，以及云服务器安全组是否放行。"
         }

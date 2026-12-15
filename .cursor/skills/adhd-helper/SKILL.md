@@ -1,10 +1,10 @@
 ---
 name: adhd-helper
 description: >-
-  Manage ADHD Helper tasks via the adhd MCP (example.com): create/split todos,
+  Manage ADHD Helper tasks via the adhd MCP: create/split todos,
   verify completions, schedule reminders, rest links, and reports for the
   signed-in account. Use when the user mentions ADHD helper, 专注一下, todos,
-  reminders, audit/portal, or asks to sync/manage tasks for sunfeiqiang.
+  reminders, audit/portal, or asks to sync/manage tasks for the signed-in user.
 ---
 
 # ADHD Helper
@@ -16,7 +16,7 @@ description: >-
 - 用户要新增、拆分、调整、完成核验待办
 - 要发提醒、休息区链接、拉回工作电脑
 - 要查统计/历史/写周报月报
-- 提到 `example.com`、APP、审计页、MCP 接入
+- 提到 APP、审计页、MCP 接入
 
 ## 必做原则
 
@@ -46,8 +46,8 @@ description: >-
 
 ## 环境约定
 
-- 服务：`http://127.0.0.1:8443`
-- MCP env：`ADHD_API_BASE=http://127.0.0.1:8443/api/v1`，`ADHD_API_KEY` 对应用户账号
+- 服务地址与 MCP Key 只放在本机 Cursor MCP / 环境变量里，不要写进仓库
+- MCP env：`ADHD_API_BASE`（如 `http://127.0.0.1:8443/api/v1` 或你的公网 `/api/v1`），`ADHD_API_KEY` 对应用户账号
 - 本地进程 cwd：仓库根目录，用项目 `.venv` 的 Python 跑 `-m server.mcp_server`
 - APP 用户与 MCP Key 一一对应；不要串账号
 
