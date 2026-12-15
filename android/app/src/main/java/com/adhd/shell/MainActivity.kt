@@ -29,6 +29,7 @@ import com.adhd.shell.bridge.WebAppInterface
 import com.adhd.shell.overlay.OverlayService
 import com.adhd.shell.permission.PermissionGuideActivity
 import com.adhd.shell.reminder.ReminderEngine
+import com.adhd.shell.reminder.ReminderSurface
 import com.adhd.shell.sync.WsClient
 import com.adhd.shell.util.Prefs
 import org.json.JSONObject
@@ -42,6 +43,8 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_GOTO = "goto"
         const val EXTRA_GOTO_TODO = "todo"
         const val EXTRA_SESSION = "session_kind"
+        /** Debug only: am start … --es open_url https://example.com */
+        const val EXTRA_OPEN_URL = "open_url"
         private const val TAG = "MainActivity"
         private val APP_PAGES = setOf("todo", "pomodoro", "rest", "history", "milestone")
     }
@@ -55,6 +58,8 @@ class MainActivity : AppCompatActivity() {
     private var clearHistoryOnAppReturn = false
     private var pendingPage: String? = null
     private var pendingSession: String? = null
+    /** 外链浏览时收到提醒：先回站内，页面就绪后再弹。 */
+    private var pendingReminderText: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -151,6 +156,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     openPendingPage()
                     deliverPendingSession()
+                    deliverPendingReminder()
                 }
             }
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -234,22 +240,39 @@ class MainActivity : AppCompatActivity() {
         refreshInAppReminderGate()
     }
 
-    /** 站内 app 页在前台时交给 H5 弹窗；外链/离开前台则恢复原生强提醒。 */
+    /** 站内页 → IN_APP；休息区外链 → EXTERNAL；其余由 onPause 标成 BACKGROUND。 */
     private fun refreshInAppReminderGate() {
         if (!::webView.isInitialized) {
-            ReminderEngine.setInAppUiActive(false)
+            ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
             return
         }
-        ReminderEngine.setInAppUiActive(!isExternalPage())
+        ReminderEngine.setSurface(
+            if (isExternalPage()) ReminderSurface.EXTERNAL else ReminderSurface.IN_APP,
+        )
     }
 
     private fun deliverInAppReminder(text: String) {
         if (!::webView.isInitialized) return
-        val payload = JSONObject.quote(text.ifBlank { "该看看待办啦" })
+        val msg = text.ifBlank { "该看看待办啦" }
+        // 外链页没有 H5 弹窗脚本：记下文案，拉回站内再弹同一张卡。
+        if (isExternalPage()) {
+            pendingReminderText = msg
+            webView.url?.takeIf { isExternalUrl(it) }?.let { Prefs.setRestReturnUrl(this, it) }
+            Prefs.setRestHistoryHeld(this, true)
+            returnToApp(null, keepHistory = true)
+            return
+        }
+        val payload = JSONObject.quote(msg)
         webView.evaluateJavascript(
             "if(window.__adhdShowReminder) window.__adhdShowReminder($payload)",
             null,
         )
+    }
+
+    private fun deliverPendingReminder() {
+        val text = pendingReminderText ?: return
+        pendingReminderText = null
+        deliverInAppReminder(text)
     }
 
     /** 清掉留在应用页后面的外链历史。当前如果就在网页上，不动。 */
@@ -359,7 +382,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        ReminderEngine.setInAppUiActive(false)
+        ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
         super.onPause()
     }
 
@@ -369,6 +392,15 @@ class MainActivity : AppCompatActivity() {
                 "window.location.hash='#todo'; if(window.__adhdGotoTodo) window.__adhdGotoTodo();", null
             )
         }
+        if (BuildConfig.DEBUG) {
+            val openUrl = i?.getStringExtra(EXTRA_OPEN_URL)?.takeIf { isExternalUrl(it) }
+            if (openUrl != null) {
+                i.removeExtra(EXTRA_OPEN_URL)
+                Prefs.setRestSessionActive(this, true)
+                Prefs.setRestReturnUrl(this, openUrl)
+                webView.loadUrl(openUrl)
+            }
+        }
     }
 
     fun openPermissionGuide() {
@@ -376,7 +408,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        ReminderEngine.setInAppUiActive(false)
+        ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
         ReminderEngine.setInAppDelivery(null)
         WsClient.setEventListener { _, _ -> }
         super.onDestroy()

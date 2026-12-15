@@ -24,34 +24,50 @@ data class ReminderRequest(
     val snoozeCount: Int = 0,
 )
 
+/** 壳层当前可见面：决定提醒走页面内卡还是原生强提醒。 */
+enum class ReminderSurface {
+    /** 站内 todo/app 页：只交给 H5 弹窗。 */
+    IN_APP,
+    /** 休息区外链网页：拉回站内弹同一张卡（不叠 FullscreenAlarm）。 */
+    EXTERNAL,
+    /** 应用不在前台：走全屏闹钟 / 通知；可受静默期约束。 */
+    BACKGROUND,
+}
+
 /**
  * 提醒引擎：决定一条提醒「怎么呈现」。
  *
  * 优先级与产品方案一致：
  * 1. 专注期（番茄计时中）绝不打断 —— 顺延到结束后（这里落库到 pending，计时结束再触发）。
- * 2. 静默期（21后/10前/12-14）不发强提醒 —— 降级为静默通知。
+ * 2. 静默期（21后/10前/12-14）不发强提醒 —— 仅当应用不在前台时降级为静默通知。
+ *    人正在壳里（站内页或休息区外链）仍要能看见弹窗。
  * 3. 提醒疲劳：同一任务打扰 2 次没回应 → 静默（由服务端 snooze_count + 本地计数共同约束）。
- * 4. 应用内 todo/app 页已在前台：只交给页面内弹窗，不叠 FullscreenAlarm / 悬浮条。
- * 5. 其余：强提醒 = 全屏锁屏 Activity + 高优先级通知 + 悬浮窗卡片。
+ * 4. 站内 app 页前台：只交给页面内弹窗，不叠 FullscreenAlarm / 悬浮条。
+ * 5. 休息区外链前台：拉回站内弹窗（可附短暂悬浮条），不叠 FullscreenAlarm。
+ * 6. 其余：强提醒 = 全屏锁屏 Activity + 高优先级通知 + 悬浮窗卡片。
  */
 object ReminderEngine {
     private const val TAG = "ReminderEngine"
     private const val MAX_DISTURB = 2
     private val pending = mutableListOf<ReminderRequest>() // 专注期顺延队列（进程内，够原型用）
 
-    /** MainActivity 前台且正显示站内 app 页（非休息区外链）时为 true。 */
-    @Volatile private var inAppUiActive = false
+    @Volatile private var surface: ReminderSurface = ReminderSurface.BACKGROUND
     @Volatile private var inAppDelivery: ((ReminderRequest) -> Unit)? = null
 
     /** 站内页可自己弹提醒时，原生 WS 应跳过 ReminderEngine，避免与 H5 弹窗叠两次。 */
-    fun shouldDeferToInAppUi(): Boolean = inAppUiActive
+    fun shouldDeferToInAppUi(): Boolean = surface == ReminderSurface.IN_APP
 
-    fun setInAppUiActive(active: Boolean) {
-        inAppUiActive = active
-        Log.d(TAG, "inAppUiActive=$active")
+    fun setSurface(next: ReminderSurface) {
+        surface = next
+        Log.d(TAG, "surface=$next")
     }
 
-    /** 本地闹钟等到点时若人已在站内页，把文案交给 H5 弹窗（WS 路径不会走这里）。 */
+    /** 兼容旧调用：true=IN_APP，false=BACKGROUND（外链请改用 setSurface）。 */
+    fun setInAppUiActive(active: Boolean) {
+        setSurface(if (active) ReminderSurface.IN_APP else ReminderSurface.BACKGROUND)
+    }
+
+    /** 本地闹钟 / 外链回站内：把文案交给 MainActivity 弹 H5 卡。 */
     fun setInAppDelivery(listener: ((ReminderRequest) -> Unit)?) {
         inAppDelivery = listener
     }
@@ -64,8 +80,9 @@ object ReminderEngine {
                 // 通知悬浮窗切换为「专注中，已顺延」提示
                 OverlayService.showDeferred(ctx)
             }
-            QuietHours.isQuietNow() && Prefs.quietEnabled(ctx) -> {
-                Log.d(TAG, "静默期，降级为静默通知: ${req.id}")
+            // 人还在壳里（站内或外链）时不因静默期吞掉可见弹窗
+            QuietHours.isQuietNow() && Prefs.quietEnabled(ctx) && surface == ReminderSurface.BACKGROUND -> {
+                Log.d(TAG, "静默期且在后台，降级为静默通知: ${req.id}")
                 postNotification(ctx, req, silent = true, fullScreen = false)
             }
             req.snoozeCount >= MAX_DISTURB -> {
@@ -77,15 +94,24 @@ object ReminderEngine {
     }
 
     private fun strong(ctx: Context, req: ReminderRequest) {
-        if (inAppUiActive) {
-            Log.d(TAG, "站内页可见，仅页面内弹窗: ${req.id}")
-            inAppDelivery?.invoke(req)
-            return
+        when (surface) {
+            ReminderSurface.IN_APP -> {
+                Log.d(TAG, "站内页可见，仅页面内弹窗: ${req.id}")
+                inAppDelivery?.invoke(req)
+            }
+            ReminderSurface.EXTERNAL -> {
+                Log.d(TAG, "外链浏览中，拉回站内弹窗: ${req.id}")
+                // 先给一层悬浮条，避免回站内加载期间「什么都没有」
+                OverlayService.showBanner(ctx, req.title, req.body, req.taskId)
+                inAppDelivery?.invoke(req)
+            }
+            ReminderSurface.BACKGROUND -> {
+                wakeUp(ctx)
+                OverlayService.showBanner(ctx, req.title, req.body, req.taskId)
+                postNotification(ctx, req, silent = false, fullScreen = req.strong)
+                if (req.strong) launchAlarmActivity(ctx, req)
+            }
         }
-        wakeUp(ctx)
-        OverlayService.showBanner(ctx, req.title, req.body, req.taskId)
-        postNotification(ctx, req, silent = false, fullScreen = req.strong)
-        if (req.strong) launchAlarmActivity(ctx, req)
     }
 
     /** 专注或休息计时到点：拉回主界面弹出选择，不走普通强提醒。 */
