@@ -6,9 +6,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from .state_machine import ALL_STATUSES
-
-
 # ---------- 认证 ----------
 class RegisterIn(BaseModel):
     username: str = Field(min_length=2, max_length=32)
@@ -55,7 +52,8 @@ class TaskUpdateIn(BaseModel):
 
 
 class TaskStatusIn(BaseModel):
-    status: Literal[*ALL_STATUSES]
+    # Explicit literals for Python 3.10 (Literal[*tuple] needs 3.11+)
+    status: Literal["pending", "reviewing", "done", "rejected", "invalid"]
     reason: str = Field(default="", max_length=500)
 
 
