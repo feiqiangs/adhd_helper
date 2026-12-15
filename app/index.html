@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#6d5efc">
   <title>专注一下 · ADHD 任务与注意力管理</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=15">
+  <link rel="stylesheet" href="/static/css/style.css?v=16">
 </head>
 <body>
   <!-- 登录视图 -->
@@ -99,17 +99,18 @@
         <div class="rest-wrap" id="rest-wrap">
           <div class="rest-head">
             <h2>休息区</h2>
-            <p id="rest-status">累了就歇一会，时间到了提醒你回来</p>
+            <p id="rest-status">累了就歇一会；点开链接会按默认时长自动计时</p>
           </div>
-          <div class="rest-timer" id="rest-timer">选择时长</div>
+          <div class="rest-timer" id="rest-timer">默认 5 分钟</div>
+          <p class="rest-default-hint" id="rest-default-hint">先选默认时长，点开下面链接就会自动开始计时</p>
           <div class="dur-row" id="rest-durs">
             <button type="button" class="dur-chip" data-min="1">1分钟</button>
-            <button type="button" class="dur-chip" data-min="5">5分钟</button>
+            <button type="button" class="dur-chip on" data-min="5">5分钟</button>
             <button type="button" class="dur-chip" data-min="10">10分钟</button>
           </div>
           <div class="dur-custom">
             <input id="rest-custom" type="number" inputmode="numeric" min="1" max="180" placeholder="自定义分钟">
-            <button type="button" class="dur-go" id="rest-custom-go">开始</button>
+            <button type="button" class="dur-go" id="rest-custom-go">设为默认</button>
           </div>
           <button type="button" class="btn-ghost session-stop hidden" id="rest-stop">停止</button>
           <div class="rest-inbox hidden" id="rest-inbox">
@@ -117,7 +118,7 @@
             <div id="rest-link-list"></div>
           </div>
           <div class="rest-sites">
-            <div class="rest-site-title">逛一逛（到点会提醒你回来）</div>
+            <div class="rest-site-title">逛一逛（点开即计时，到点提醒回来）</div>
             <div class="rest-site-grid" id="rest-site-grid"></div>
             <form id="rest-site-form" class="rest-site-form">
               <input id="rest-site-url" type="text" inputmode="url" placeholder="输入网址，如 bilibili.com" autocomplete="off">
@@ -217,6 +218,6 @@
   <script src="/static/js/store.js?v=4"></script>
   <script src="/static/js/ws.js?v=5"></script>
   <script src="/static/js/timer.js"></script>
-  <script src="/static/js/app.js?v=18"></script>
+  <script src="/static/js/app.js?v=19"></script>
 </body>
 </html>

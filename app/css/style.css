@@ -164,7 +164,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .rest-wrap{background:var(--surface);border-radius:20px;padding:22px;box-shadow:var(--shadow)}
 .rest-head h2{margin:0 0 4px;font-size:20px}
 .rest-head p{margin:0 0 18px;font-size:13px;color:var(--ink-soft)}
-.rest-timer{font-size:40px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin-bottom:16px}
+.rest-timer{font-size:40px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin-bottom:8px}
+.rest-default-hint{margin:0 0 14px;text-align:center;font-size:12px;color:var(--ink-soft);line-height:1.5}
 .btn-secondary{background:var(--accent-soft);color:var(--accent);border:none;border-radius:12px;
   padding:12px 20px;font-size:15px;font-weight:600;width:100%}
 .rest-inbox{margin-top:22px}
