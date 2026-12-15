@@ -246,6 +246,7 @@
       try {
         if (op.action === 'complete') await API.complete(op.taskId, op.text, op.tag);
         else if (op.action === 'postpone') await API.postpone(op.taskId, op.text);
+        else if (op.action === 'logSession' && op.payload) await API.logSession(op.payload);
         else await API.notDone(op.taskId);
         Store.dequeue(op.ts);
       } catch { break; } // 仍离线，下次再试
@@ -652,6 +653,11 @@
   function finishSession(kind, opts) {
     if (sessionFinishing) return;
     const silent = !!(opts && opts.silent);
+    const skipLocal = !!(opts && opts.skipLocal);
+    // 外链结账由壳 POST；或壳队列里还有待刷的，H5 不再二次上报。
+    const skipRemote = !!(opts && opts.skipRemote)
+      || NativeBridge.consumeRestRemoteLogged()
+      || NativeBridge.hasPendingFocusSessions();
     let s = state.activeSession || readActive();
     // 外链上壳内已弹过「返回工作」：本地会话可能已被清，仍按壳带回的分钟数记账。
     if ((!s || s.kind !== kind) && silent && opts && opts.minutes) {
@@ -666,23 +672,44 @@
     if (sessionTick) clearInterval(sessionTick);
     sessionTick = null;
     NativeBridge.cancelSession(kind);
-    recordDaily(kind === 'focus' ? 'focus' : 'rest', s.minutes);
-    const ledger = loadLedger();
-    ledger.sessions.push({ kind, minutes: s.minutes, at: s.endsAt });
-    Store.saveDailyStats(ledger);
-    try {
-      API.logSession({
+    if (!skipLocal) {
+      recordDaily(kind === 'focus' ? 'focus' : 'rest', s.minutes);
+      const ledger = loadLedger();
+      ledger.sessions.push({ kind, minutes: s.minutes, at: s.endsAt });
+      Store.saveDailyStats(ledger);
+    }
+    if (!skipRemote) {
+      const payload = {
         kind,
         duration_s: s.minutes * 60,
         started_at: new Date(s.startedAt).toISOString(),
         ended_at: new Date(s.endsAt).toISOString(),
+      };
+      Promise.resolve(API.logSession(payload)).catch(() => {
+        Store.enqueue({ action: 'logSession', payload });
       });
-    } catch {}
+    }
     paintSession();
     if ($('#timer-time')) $('#timer-time').textContent = '00:00';
     if (!silent) showSessionDone(kind, s.minutes);
     if (state.page === 'history') renderHistory();
     sessionFinishing = false;
+  }
+
+  /** 壳在外链上报过的休息段，回到站内时写入本地历史。 */
+  function recordRestSessionsFromNative(rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    rows.forEach((row) => {
+      if (!row) return;
+      const mins = Math.max(1, Math.round(Number(row.duration_s || 0) / 60) || 5);
+      const ended = row.ended_at ? new Date(row.ended_at).getTime() : Date.now();
+      recordDaily('rest', mins);
+      const ledger = loadLedger();
+      ledger.sessions.push({ kind: 'rest', minutes: mins, at: ended });
+      Store.saveDailyStats(ledger);
+    });
+    if (state.page === 'history') renderHistory();
+    if (state.page === 'milestone') renderMilestone();
   }
 
   /** 壳在外链上延迟休息后回到 /app：接上计时，不再重新 schedule 原生闹钟。 */
@@ -766,8 +793,21 @@
       return;
     }
     if (p.action === 'finish_silent') {
-      finishSession(p.kind || 'rest', { silent: true, minutes: p.minutes });
+      finishSession(p.kind || 'rest', {
+        silent: true,
+        minutes: p.minutes,
+        skipRemote: !!p.skipRemote,
+        skipLocal: !!p.skipLocal,
+      });
     }
+  };
+
+  global.__adhdRecordRestSessions = function (rows) {
+    let list = rows;
+    if (typeof list === 'string') {
+      try { list = JSON.parse(list); } catch { return; }
+    }
+    recordRestSessionsFromNative(list);
   };
 
   // ---------- 提醒弹窗 ----------

@@ -46,6 +46,17 @@
     },
     /** 忘掉这次休息打开过的网页。 */
     clearRestReturnUrl: function () { return call('clearRestReturnUrl'); },
+    /** 外链结账已由壳上报时为 true（读一次即清）。 */
+    consumeRestRemoteLogged: function () {
+      if (!native || typeof native.consumeRestRemoteLogged !== 'function') return false;
+      try { return !!native.consumeRestRemoteLogged(); }
+      catch (e) { return false; }
+    },
+    hasPendingFocusSessions: function () {
+      if (!native || typeof native.hasPendingFocusSessions !== 'function') return false;
+      try { return !!native.hasPendingFocusSessions(); }
+      catch (e) { return false; }
+    },
     /** 回到刚才的网页。历史还在就退一页，否则打开记下的网址。 */
     reopenRestPage: function (url) { return call('reopenRestPage', url || ''); },
     /** 安排精确提醒（JSON: id/title/body/ts/taskId）。 */

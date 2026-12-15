@@ -81,6 +81,8 @@ class WebAppInterface(private val activity: MainActivity) {
             Prefs.setFocusUntil(ctx, 0L)
             Prefs.setRestSessionActive(ctx, true)
             Prefs.setRestLastMinutes(ctx, mins)
+            Prefs.setRestStartedAt(ctx, System.currentTimeMillis())
+            Prefs.setRestRemoteLogged(ctx, false)
         }
         AlarmReceiver.cancel(ctx, "session:$safe")
         AlarmReceiver.schedule(
@@ -117,6 +119,14 @@ class WebAppInterface(private val activity: MainActivity) {
         Prefs.setRestHistoryHeld(ctx, false)
         activity.runOnUiThread { activity.discardRestHistory() }
     }
+
+    /** 外链结账已由壳上报时返回 true，并清掉标记，避免 H5 再 POST 一次。 */
+    @JavascriptInterface
+    fun consumeRestRemoteLogged(): Boolean = Prefs.consumeRestRemoteLogged(ctx)
+
+    @JavascriptInterface
+    fun hasPendingFocusSessions(): Boolean =
+        Prefs.getPendingFocusSessions(ctx).length() > 0
 
     /** 回到刚才的网页。历史还在就退一页，否则打开记下的网址。 */
     @JavascriptInterface

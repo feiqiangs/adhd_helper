@@ -15,7 +15,11 @@ object Prefs {
     private const val K_REST_URL = "rest_return_url"
     private const val K_REST_HISTORY = "rest_history_held"
     private const val K_REST_MINUTES = "rest_last_minutes"
+    private const val K_REST_STARTED = "rest_started_at_ms"
     private const val K_SESSION_BRIDGE = "session_bridge_json"
+    private const val K_PENDING_FOCUS = "pending_focus_sessions_json"
+    private const val K_LOCAL_REST_ACKS = "local_rest_acks_json"
+    private const val K_REST_REMOTE_LOGGED = "rest_remote_logged"
     private const val K_REST_SITES = "rest_sites_local"
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -69,6 +73,11 @@ object Prefs {
     fun setRestLastMinutes(ctx: Context, minutes: Int) =
         sp(ctx).edit().putInt(K_REST_MINUTES, minutes.coerceIn(1, 180)).apply()
 
+    /** 当前这段休息的开始时间。到点上报和延迟重开都靠它。 */
+    fun getRestStartedAt(ctx: Context): Long = sp(ctx).getLong(K_REST_STARTED, 0L)
+    fun setRestStartedAt(ctx: Context, startedAtMs: Long) =
+        sp(ctx).edit().putLong(K_REST_STARTED, startedAtMs).apply()
+
     /**
      * 外链上处理完休息到点后，回到 /app 时交给 H5 的指令。
      * JSON：action=resume|finish_silent，附带 kind/minutes/startedAt/endsAt。
@@ -79,6 +88,57 @@ object Prefs {
         val edit = sp(ctx).edit()
         if (json.isNullOrBlank()) edit.remove(K_SESSION_BRIDGE) else edit.putString(K_SESSION_BRIDGE, json)
         edit.apply()
+    }
+
+    /** 外链结账时壳已 POST 成功：H5 再 finish 时跳过远程，避免双记。 */
+    fun restRemoteLogged(ctx: Context): Boolean = sp(ctx).getBoolean(K_REST_REMOTE_LOGGED, false)
+    fun setRestRemoteLogged(ctx: Context, logged: Boolean) =
+        sp(ctx).edit().putBoolean(K_REST_REMOTE_LOGGED, logged).apply()
+    fun consumeRestRemoteLogged(ctx: Context): Boolean {
+        val v = restRemoteLogged(ctx)
+        if (v) setRestRemoteLogged(ctx, false)
+        return v
+    }
+
+    fun getPendingFocusSessions(ctx: Context): org.json.JSONArray {
+        val raw = sp(ctx).getString(K_PENDING_FOCUS, null) ?: return org.json.JSONArray()
+        return try {
+            org.json.JSONArray(raw)
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+    }
+
+    fun setPendingFocusSessions(ctx: Context, arr: org.json.JSONArray) {
+        sp(ctx).edit().putString(K_PENDING_FOCUS, arr.toString()).apply()
+    }
+
+    fun appendPendingFocusSession(ctx: Context, row: org.json.JSONObject) {
+        val arr = getPendingFocusSessions(ctx)
+        arr.put(row)
+        setPendingFocusSessions(ctx, arr)
+    }
+
+    /** 外链结账后给 H5 补本地休息统计（历史页读本地 ledger）。 */
+    fun appendLocalRestAck(ctx: Context, row: org.json.JSONObject) {
+        val arr = getLocalRestAcks(ctx)
+        arr.put(row)
+        sp(ctx).edit().putString(K_LOCAL_REST_ACKS, arr.toString()).apply()
+    }
+
+    fun getLocalRestAcks(ctx: Context): org.json.JSONArray {
+        val raw = sp(ctx).getString(K_LOCAL_REST_ACKS, null) ?: return org.json.JSONArray()
+        return try {
+            org.json.JSONArray(raw)
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+    }
+
+    fun consumeLocalRestAcks(ctx: Context): org.json.JSONArray {
+        val arr = getLocalRestAcks(ctx)
+        sp(ctx).edit().remove(K_LOCAL_REST_ACKS).apply()
+        return arr
     }
 
     /** 休息区收藏。键不存在表示还没在这台手机上建立本地列表。 */
