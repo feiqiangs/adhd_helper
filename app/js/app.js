@@ -649,9 +649,16 @@
     if ($('#timer-time')) $('#timer-time').textContent = '--:--';
   }
 
-  function finishSession(kind) {
+  function finishSession(kind, opts) {
     if (sessionFinishing) return;
-    const s = state.activeSession || readActive();
+    const silent = !!(opts && opts.silent);
+    let s = state.activeSession || readActive();
+    // 外链上壳内已弹过「返回工作」：本地会话可能已被清，仍按壳带回的分钟数记账。
+    if ((!s || s.kind !== kind) && silent && opts && opts.minutes) {
+      const mins = Math.round(Number(opts.minutes)) || 5;
+      const now = Date.now();
+      s = { kind, minutes: mins, startedAt: now - mins * 60000, endsAt: now };
+    }
     if (!s || s.kind !== kind) return;
     sessionFinishing = true;
     state.activeSession = null;
@@ -673,9 +680,27 @@
     } catch {}
     paintSession();
     if ($('#timer-time')) $('#timer-time').textContent = '00:00';
-    showSessionDone(kind, s.minutes);
+    if (!silent) showSessionDone(kind, s.minutes);
     if (state.page === 'history') renderHistory();
     sessionFinishing = false;
+  }
+
+  /** 壳在外链上延迟休息后回到 /app：接上计时，不再重新 schedule 原生闹钟。 */
+  function adoptNativeSession(session) {
+    if (!session || !session.kind || !session.endsAt) return;
+    if (session.endsAt <= Date.now()) return;
+    if (sessionTick) clearInterval(sessionTick);
+    state.activeSession = session;
+    writeActive(session);
+    if (session.kind === 'focus') state.focusMin = session.minutes;
+    else state.restMin = session.minutes;
+    paintSession();
+    sessionTick = setInterval(() => {
+      const cur = state.activeSession;
+      if (!cur) return;
+      if (Date.now() >= cur.endsAt) finishSession(cur.kind);
+      else paintSession();
+    }, 250);
   }
 
   function showSessionDone(kind, minutes) {
@@ -701,21 +726,48 @@
     const s = readActive();
     if (!s || !s.endsAt || !s.kind) return;
     state.activeSession = s;
-    if (Date.now() >= s.endsAt) finishSession(s.kind);
-    else {
-      paintSession();
-      if (sessionTick) clearInterval(sessionTick);
-      sessionTick = setInterval(() => {
-        const cur = state.activeSession;
-        if (!cur) return;
+    if (Date.now() >= s.endsAt) {
+      // 外链壳内可能马上注入 resume/finish_silent；稍等避免抢先弹出「休息时间到了」。
+      setTimeout(() => {
+        const cur = state.activeSession || readActive();
+        if (!cur || !cur.endsAt || cur.kind !== s.kind) return;
         if (Date.now() >= cur.endsAt) finishSession(cur.kind);
-        else paintSession();
-      }, 250);
+      }, 500);
+      return;
     }
+    paintSession();
+    if (sessionTick) clearInterval(sessionTick);
+    sessionTick = setInterval(() => {
+      const cur = state.activeSession;
+      if (!cur) return;
+      if (Date.now() >= cur.endsAt) finishSession(cur.kind);
+      else paintSession();
+    }, 250);
   }
 
   global.__adhdSessionDone = function (kind) {
     if (kind === 'focus' || kind === 'rest') finishSession(kind);
+  };
+
+  /** 原生壳在外链处理完休息到点后，回到站内时同步计时状态。 */
+  global.__adhdApplyNativeSession = function (payload) {
+    let p = payload;
+    if (typeof p === 'string') {
+      try { p = JSON.parse(p); } catch { return; }
+    }
+    if (!p || !p.action) return;
+    if (p.action === 'resume') {
+      adoptNativeSession({
+        kind: p.kind || 'rest',
+        minutes: Math.round(Number(p.minutes)) || 5,
+        startedAt: Number(p.startedAt) || Date.now(),
+        endsAt: Number(p.endsAt) || 0,
+      });
+      return;
+    }
+    if (p.action === 'finish_silent') {
+      finishSession(p.kind || 'rest', { silent: true, minutes: p.minutes });
+    }
   };
 
   // ---------- 提醒弹窗 ----------
@@ -1193,12 +1245,9 @@
     $('#reminder-dismiss').addEventListener('click', () => {
       const mode = $('#reminder-popup').dataset.mode;
       $('#reminder-popup').classList.add('hidden');
+      // 延迟休息/专注：只重开计时，不切页面（外链上由壳内弹窗处理）。
       if (mode === 'session-rest') {
-        const url = NativeBridge.restReturnUrl();
-        const back = NativeBridge.hasRestReturn();
         beginSession('rest', state.pendingMinutes || state.restMin || 5, { keepReturnPage: true });
-        if (back) NativeBridge.reopenRestPage(url);
-        else switchPage('rest');
       }
       if (mode === 'session-focus') beginSession('focus', state.pendingMinutes || state.focusMin || 25);
     });

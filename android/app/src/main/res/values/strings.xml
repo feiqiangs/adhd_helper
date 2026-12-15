@@ -36,6 +36,9 @@
     <string name="alarm_action_dismiss">知道了</string>
     <string name="shell_reminder_dismiss">忽略</string>
     <string name="shell_reminder_goto">查看待办</string>
+    <string name="shell_session_rest_dismiss">延迟休息</string>
+    <string name="shell_session_rest_goto">返回工作</string>
+    <string name="shell_session_rest_body">休息时间到了</string>
 
     <string name="server_setup_title">填写服务器地址</string>
     <string name="server_setup_desc">默认连接 http://127.0.0.1:8443。域名解析变了也不用改。如果要改用 IP，写成 http://IP:8443。</string>
