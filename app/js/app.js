@@ -18,6 +18,7 @@
     page: 'todo',
     shownNudgeId: 0,
     restSites: null,
+    restLinks: [],
     focusMin: 25,
     restMin: 10,
     historyDays: 7,
@@ -50,6 +51,29 @@
     }
   }
 
+  async function logout() {
+    const btn = $('#logout-link');
+    if (btn) btn.disabled = true;
+    try {
+      await API.logout();
+    } catch (ex) {
+      if (btn) btn.disabled = false;
+      toast(ex.message || '退出失败');
+      return;
+    }
+    if (state.ws) {
+      state.ws.close();
+      state.ws = null;
+    }
+    stopSession();
+    NativeBridge.clearToken();
+    $('#login-pass').value = '';
+    $('#login-error').textContent = '';
+    $('#app-view').classList.add('hidden');
+    $('#login-view').classList.remove('hidden');
+    if (btn) btn.disabled = false;
+  }
+
   function enterApp() {
     $('#login-view').classList.add('hidden');
     $('#app-view').classList.remove('hidden');
@@ -68,9 +92,9 @@
       state.settings = await API.getSettings();
       state.focusMin = state.settings.focus_minutes || 25;
       state.restMin = state.settings.rest_minutes || 10;
-      state.restSites = Array.isArray(state.settings.rest_sites) ? state.settings.rest_sites : [];
-      renderRestSites();
+      loadRestLinks();
     } catch {}
+    adoptRestSites();
     // 计时器在 initTimers() 中按 state.focusMin/restMin 初始化
   }
 
@@ -139,12 +163,12 @@
     const desc = t.description ? `<div class="task-desc">${esc(t.description)}</div>` : '';
     const reject = t.status === 'rejected' && t.reject_reason
       ? `<div class="reject-note">${esc(t.reject_reason)}</div>` : '';
-    const due = t.due_at ? `<span>截止 ${fmtDate(t.due_at)}</span>` : '';
     return `<div class="task-card ${t.recommended ? 'recommended' : ''}" data-id="${t.id}">
       <div class="task-top">${badge}${status}</div>
       <div class="task-title">${esc(t.title)}</div>
       ${desc}${reject}
-      <div class="task-meta">${due}<span>点开查看详情</span></div>
+      <div class="task-meta"><span>点开查看详情</span></div>
+      ${dueLine(t.due_at)}
     </div>`;
   }
 
@@ -666,6 +690,11 @@
     $('#reminder-popup').classList.remove('hidden');
   }
 
+  /** 原生壳在站内页前台时把本地闹钟提醒交给页面内弹窗（与 WS 提醒同一张卡）。 */
+  global.__adhdShowReminder = function (text) {
+    showReminder(text || '该看看待办啦');
+  };
+
   function showRestNudge(payload) {
     if (state.page !== 'rest') return;
     const text = payload && payload.content ? payload.content : '';
@@ -711,6 +740,13 @@
       showReminder(text);
     });
     state.ws.on('rest_nudge', (payload) => showRestNudge(payload));
+    state.ws.on('rest_link', (payload) => {
+      if (!payload || !payload.url) return;
+      const rest = (state.restLinks || []).filter((item) => item.id !== payload.id);
+      state.restLinks = [payload].concat(rest).slice(0, 30);
+      renderRestLinks();
+      if (state.page === 'rest') toast('收到一个链接');
+    });
     state.ws.connect();
   }
 
@@ -728,6 +764,7 @@
     if (page === 'rest') {
       checkRestAvailability();
       renderRestSites();
+      loadRestLinks();
     }
     if (ZONES.has(page)) reportZone(page);
   }
@@ -797,10 +834,21 @@
     { url: 'https://www.douyin.com', name: '抖音' },
   ];
 
+  function clipChars(text, max) {
+    return Array.from(String(text || '')).slice(0, max).join('');
+  }
+
+  function utf8Bytes(text) {
+    return new TextEncoder().encode(String(text || '')).length;
+  }
+
   function siteLabel(site) {
-    if (site.name) return site.name;
-    try { return new URL(site.url).hostname.replace(/^www\./, ''); }
-    catch { return site.url; }
+    let text = site && site.name ? String(site.name).trim() : '';
+    if (!text) {
+      try { text = new URL(site.url).hostname.replace(/^www\./, ''); }
+      catch { text = site && site.url ? site.url : '链接'; }
+    }
+    return clipChars(text, 10);
   }
 
   function siteMark(site) {
@@ -810,6 +858,39 @@
     if (host.includes('douyin')) return { ch: '抖', cls: 'dy' };
     const name = siteLabel(site);
     return { ch: name.slice(0, 1), cls: '' };
+  }
+
+  function linkHost(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); }
+    catch { return url; }
+  }
+
+  function renderRestLinks() {
+    const box = $('#rest-inbox');
+    const list = $('#rest-link-list');
+    if (!box || !list) return;
+    const items = state.restLinks || [];
+    if (!items.length) {
+      box.classList.add('hidden');
+      list.innerHTML = '';
+      return;
+    }
+    box.classList.remove('hidden');
+    list.innerHTML = items.map((item) => `<div class="rest-link-row">
+      <a class="rest-link" href="${esc(item.url)}" target="_blank" rel="noopener">
+        <span class="rest-link-text">${esc(item.content || '打开这个网页')}</span>
+        <span class="rest-link-host">${esc(linkHost(item.url))}</span>
+      </a>
+      <button type="button" class="rest-link-del" data-id="${item.id}" aria-label="删除">×</button>
+    </div>`).join('');
+  }
+
+  async function loadRestLinks() {
+    try {
+      const data = await API.restLinks();
+      state.restLinks = Array.isArray(data) ? data : [];
+      renderRestLinks();
+    } catch {}
   }
 
   function renderRestSites() {
@@ -826,7 +907,8 @@
       return `<div class="rest-site-card">
         <button type="button" class="rest-site-del" data-i="${i}" aria-label="删除">×</button>
         <a class="rest-site" href="${esc(site.url)}" target="_blank" rel="noopener">
-          <span class="site-ico ${mark.cls}"${color}>${esc(mark.ch)}</span>${esc(siteLabel(site))}
+          <span class="site-ico ${mark.cls}"${color}>${esc(mark.ch)}</span>
+          <span class="site-name">${esc(siteLabel(site))}</span>
         </a>
       </div>`;
     }).join('');
@@ -852,24 +934,58 @@
     } catch { return ''; }
   }
 
-  async function saveRestSites(next) {
-    const saved = await API.patchSettings({ rest_sites: next });
-    state.settings = saved;
-    state.restSites = saved.rest_sites || [];
+  function storedRestSites() {
+    const android = global.Android;
+    if (NativeBridge.isNative() && android && typeof android.restSitesReady === 'function') {
+      try {
+        if (!android.restSitesReady()) return null;
+        const list = JSON.parse(android.getRestSites() || '[]');
+        return Array.isArray(list) ? list : [];
+      } catch { return null; }
+    }
+    return Store.getRestSites();
+  }
+
+  function presentSite(site) {
+    const url = normalizeSiteUrl(site && site.url);
+    if (!url || utf8Bytes(url) > 2048) return null;
+    let name = site && site.name ? String(site.name).trim() : '';
+    if (!name || name.startsWith('http://') || name.startsWith('https://')) {
+      try { name = new URL(url).hostname.replace(/^www\./, ''); }
+      catch { name = '链接'; }
+    }
+    return { url, name: clipChars(name, 10) };
+  }
+
+  /** 收藏只留在这台手机上。第一次打开时，把服务器上已有的链接拷过来，之后不再回写。 */
+  function adoptRestSites() {
+    const local = storedRestSites();
+    if (local) {
+      state.restSites = local.map(presentSite).filter(Boolean);
+      renderRestSites();
+      return;
+    }
+    if (state.settings && Array.isArray(state.settings.rest_sites)) {
+      persistRestSites(state.settings.rest_sites);
+      return;
+    }
+    state.restSites = null;
+    renderRestSites();
+  }
+
+  function persistRestSites(list) {
+    const next = (list || []).map(presentSite).filter(Boolean).slice(0, 20);
+    const json = JSON.stringify(next);
+    if (NativeBridge.isNative() && global.Android && typeof global.Android.saveRestSites === 'function') {
+      try { global.Android.saveRestSites(json); } catch {}
+    }
+    Store.saveRestSites(next);
+    state.restSites = next;
     renderRestSites();
   }
 
   // ---------- 事件绑定 ----------
   function bindEvents() {
-    // 登录表单（登录/注册切换）
-    let isRegister = false;
-    $('#to-register').addEventListener('click', (e) => {
-      e.preventDefault();
-      isRegister = !isRegister;
-      $('#login-submit').textContent = isRegister ? '注册并登录' : '登录';
-      $('#to-register').textContent = isRegister ? '已有账号？登录' : '注册';
-      $('#to-register').parentNode.firstChild.textContent = isRegister ? '已有账号？' : '还没有账号？';
-    });
     $('#login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const u = $('#login-user').value.trim();
@@ -879,9 +995,7 @@
       const btn = $('#login-submit');
       btn.disabled = true;
       try {
-        var auth;
-        if (isRegister) auth = await API.register(u, p);
-        else auth = await API.login(u, p);
+        const auth = await API.login(u, p);
         // 把访问令牌交给原生壳，用于 WS 长连接鉴权（浏览器里自动 no-op）
         if (auth && auth.access_token) NativeBridge.setToken(auth.access_token);
         enterApp();
@@ -902,6 +1016,7 @@
 
     // 导航
     $$('.nav-item').forEach((n) => n.addEventListener('click', () => switchPage(n.dataset.page)));
+    $('#logout-link').addEventListener('click', logout);
     $('#sync-btn').addEventListener('click', () => syncTasks(true));
 
     // 任务卡片点击 → 详情
@@ -955,17 +1070,29 @@
       const input = $('#rest-site-url');
       const url = normalizeSiteUrl(input.value);
       if (!url) { toast('请输入有效网址'); return; }
-      const current = (state.restSites == null ? DEFAULT_REST_SITES : state.restSites).slice();
+      if (utf8Bytes(url) > 2048) { toast('这个网址超过 2048 字节，没法收藏'); return; }
+      if (state.restSites == null) { toast('稍等一下，正在读取已有链接'); return; }
+      const current = state.restSites.slice();
       if (current.some((s) => s.url === url)) { toast('这个网址已经在了'); return; }
       if (current.length >= 20) { toast('最多 20 个链接'); return; }
       let host = url;
       try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+      persistRestSites(current.concat([{ url, name: clipChars(host, 10) }]));
+      input.value = '';
+      toast('已添加');
+    });
+    $('#rest-link-list').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.rest-link-del');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const id = Number(btn.dataset.id);
       try {
-        await saveRestSites(current.concat([{ url, name: host }]));
-        input.value = '';
-        toast('已添加');
+        await API.deleteRestLink(id);
+        state.restLinks = (state.restLinks || []).filter((item) => item.id !== id);
+        renderRestLinks();
       } catch (ex) {
-        toast(ex.message || '添加失败');
+        toast(ex.message || '删除失败');
       }
     });
     $('#rest-site-grid').addEventListener('click', async (e) => {
@@ -974,14 +1101,11 @@
       e.preventDefault();
       e.stopPropagation();
       const i = Number(btn.dataset.i);
-      const current = (state.restSites == null ? DEFAULT_REST_SITES : state.restSites).slice();
+      if (state.restSites == null) return;
+      const current = state.restSites.slice();
       current.splice(i, 1);
-      try {
-        await saveRestSites(current);
-        toast('已删除');
-      } catch (ex) {
-        toast(ex.message || '删除失败');
-      }
+      persistRestSites(current);
+      toast('已删除');
     });
 
     // 历史分段
@@ -1041,6 +1165,17 @@
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
     ));
   }
+  /** 有截止时间才显示。逾期褐色，一天内橙黄，更远的用灰色。 */
+  function dueLine(iso) {
+    if (!iso) return '';
+    const at = new Date(iso);
+    if (isNaN(at)) return '';
+    const left = at.getTime() - Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    const tone = left < 0 ? 'due-over' : left <= day ? 'due-soon' : 'due-normal';
+    return `<div class="task-due ${tone}">截止 ${fmtDate(iso)}</div>`;
+  }
+
   function fmtDate(iso) {
     if (!iso) return '';
     const d = new Date(iso);

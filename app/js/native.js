@@ -59,6 +59,22 @@
       return null;
     },
     setServer: function (url) { return call('setServer', url); },
+    /** 退出登录时清掉壳里的访问令牌。 */
+    clearToken: function () { return call('clearToken'); },
+    /** 壳里是否已经有一份本地收藏。没有时页面会从现有列表拷一份过来。 */
+    restSitesReady: function () {
+      if (!native || typeof native.restSitesReady !== 'function') return false;
+      try { return !!native.restSitesReady(); }
+      catch (e) { return false; }
+    },
+    getRestSites: function () {
+      if (!native || typeof native.getRestSites !== 'function') return null;
+      try {
+        var raw = native.getRestSites();
+        return typeof raw === 'string' ? raw : null;
+      } catch (e) { return null; }
+    },
+    saveRestSites: function (json) { return call('saveRestSites', json); },
   };
 
   global.NativeBridge = NativeBridge;

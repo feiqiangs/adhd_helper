@@ -87,8 +87,7 @@
 
   const api = {
     ApiError, OfflineError,
-    // 认证
-    register: (username, password) => request('POST', '/auth/register', { body: { username, password } }),
+    // 认证。不开放自行注册，账号由服务器上的 scripts/account 添加。
     login: (username, password) => request('POST', '/auth/login', { body: { username, password } }),
     logout: () => request('POST', '/auth/logout'),
     me: () => request('GET', '/auth/me'),
@@ -115,6 +114,8 @@
     // 提醒
     listReminders: (status) => request('GET', '/reminders', { params: { status } }),
     reportZone: (zone) => request('POST', '/presence', { body: { zone } }),
+    restLinks: () => request('GET', '/rest-links'),
+    deleteRestLink: (id) => request('DELETE', `/rest-links/${id}`),
   };
 
   global.API = api;

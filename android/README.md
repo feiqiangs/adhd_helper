@@ -27,13 +27,25 @@
 
 ## 编译与安装
 
-1. Android Studio（Koala 或更新）打开 `android/` 目录，等待 Gradle 同步。
-2. 改服务端地址：`app/build.gradle.kts` 里 `SERVER_BASE_URL`
-   - 模拟器：`http://10.0.2.2:8000`
-   - 真机：改成云服务器局域网/公网地址（如 `http://192.168.1.10:8000`）
-   - 注意真机与服务器需网络可达；H5 里 `NativeBridge.setServer()` 可运行时覆盖
-3. 连接小米手机，开启「开发者选项 → USB 调试」，Run 安装。
-4. 首次打开 → 点登录页「设置强提醒权限」→ **逐项开启全部权限**（见下）。
+真机直接安装（不需要 USB 调试）：
+
+```bash
+cd android
+./build-phone-apk.sh
+```
+
+得到 `dist/adhd-helper.apk`。用微信、网盘或数据线拷到小米手机，在文件管理里点开安装。HyperOS 若提示纯净模式拦截，到「设置 → 应用设置 → 纯净模式」关掉，并允许文件管理安装未知应用。
+
+真机安装包默认连接 `http://phaedon.ltd:8443`。域名解析变了不用重装。连不上时会回到填写页，可以改成 `http://IP:8443`。
+
+模拟器调试包仍默认连 `http://10.0.2.2:8000`：
+
+```bash
+source setup-local-env.sh
+./gradlew assembleDebug
+```
+
+签名文件在 `android/keystore/`，只留在本机。以后覆盖安装同一台手机，必须用同一份签名，不要删。
 
 ## 小米必开的权限（否则强提醒不工作）
 
@@ -58,8 +70,9 @@ H5 侧（`/static/js/native.js`）在浏览器里自动降级为 no-op，可独�
 ```bash
 cd android
 source setup-local-env.sh                 # 注入 JAVA_HOME / ANDROID_HOME / PATH
-./gradlew assembleDebug                   # 产出 app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/debug/app-debug.apk   # 装到已连接设备/模拟器
+./build-phone-apk.sh                      # 真机：dist/adhd-helper.apk
+./gradlew assembleDebug                   # 模拟器：app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 工具链位置（本机）：

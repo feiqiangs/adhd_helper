@@ -44,6 +44,10 @@ class ConnectionManager:
         )
         async with self._lock:
             targets = list(self._connections.get(uid, set()))
+        if not targets:
+            log.info("ws publish skipped (offline)", extra={"user_id": uid, "event": event})
+            return
+        log.info("ws publish", extra={"user_id": uid, "event": event, "targets": len(targets)})
         stale: list[WebSocket] = []
         for ws in targets:
             try:

@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# 只在后端这台机器上添加或删除账号。请求发到 127.0.0.1:8444，不走公网端口。
+# 用法：
+#   ./scripts/account add-user <账号> [显示名]
+#   ./scripts/account delete-user <账号>
+#   ./scripts/account add-admin <账号>
+#   ./scripts/account delete-admin <账号>
+#   ./scripts/account list
+# 添加时会在终端里询问密码。非交互可设置 ACCOUNT_PASSWORD。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BASE="http://127.0.0.1:8444"
+
+if [[ ! -f "$ROOT/.env" ]]; then
+  echo "找不到 $ROOT/.env" >&2
+  exit 1
+fi
+
+read_env() {
+  local line
+  line="$(grep -E "^${1}=" "$ROOT/.env" | tail -1 || true)"
+  line="${line#*=}"
+  line="${line//$'\r'/}"
+  line="${line#\"}"
+  line="${line%\"}"
+  line="${line#\'}"
+  line="${line%\'}"
+  printf '%s' "$line"
+}
+
+TOKEN="$(read_env LOCAL_ADMIN_TOKEN)"
+if [[ -z "$TOKEN" ]]; then
+  echo " .env 里还没有 LOCAL_ADMIN_TOKEN。请先在服务器上重新安装，或自己写入一串随机口令后重启服务。" >&2
+  exit 1
+fi
+
+usage() {
+  cat <<'EOF'
+用法（只在后端服务器上执行）：
+  ./scripts/account add-user <账号> [显示名]
+  ./scripts/account delete-user <账号>
+  ./scripts/account add-admin <账号>
+  ./scripts/account delete-admin <账号>
+  ./scripts/account list
+EOF
+}
+
+read_password() {
+  if [[ -n "${ACCOUNT_PASSWORD:-}" ]]; then
+    if [[ ${#ACCOUNT_PASSWORD} -lt 6 ]]; then
+      echo "密码至少 6 位" >&2
+      exit 1
+    fi
+    printf '%s' "$ACCOUNT_PASSWORD"
+    return
+  fi
+  if [[ ! -t 0 ]]; then
+    echo "请在终端里运行，以便输入密码。或设置 ACCOUNT_PASSWORD。" >&2
+    exit 1
+  fi
+  local first second
+  read -r -s -p "密码: " first
+  printf '\n'
+  read -r -s -p "再输入一次: " second
+  printf '\n'
+  if [[ "$first" != "$second" ]]; then
+    echo "两次密码不一致" >&2
+    exit 1
+  fi
+  if [[ ${#first} -lt 6 ]]; then
+    echo "密码至少 6 位" >&2
+    exit 1
+  fi
+  printf '%s' "$first"
+}
+
+call_api() {
+  local method="$1" path="$2" payload="${3:-}"
+  local raw code resp
+  if [[ -n "$payload" ]]; then
+    raw="$(curl -sS -m 10 -X "$method" \
+      -H "Authorization: Bearer $TOKEN" \
+      -H "Content-Type: application/json" \
+      -d "$payload" \
+      -w $'\n%{http_code}' \
+      "$BASE$path")" || {
+      echo "连不上 127.0.0.1:8444。请确认后端服务已在这台机器上启动。" >&2
+      exit 1
+    }
+  else
+    raw="$(curl -sS -m 10 -X "$method" \
+      -H "Authorization: Bearer $TOKEN" \
+      -w $'\n%{http_code}' \
+      "$BASE$path")" || {
+      echo "连不上 127.0.0.1:8444。请确认后端服务已在这台机器上启动。" >&2
+      exit 1
+    }
+  fi
+  code="${raw##*$'\n'}"
+  resp="${raw%$'\n'*}"
+  python3 - "$code" "$resp" <<'PY'
+import json, sys
+code, raw = sys.argv[1], sys.argv[2]
+try:
+    data = json.loads(raw) if raw else {}
+except json.JSONDecodeError:
+    data = {"error": {"message": raw or "没有返回内容"}}
+if code.startswith("2"):
+    if data.get("message"):
+        print(data["message"])
+    if "admins" in data or "users" in data:
+        print("管理员：")
+        for item in data.get("admins") or []:
+            print(f"  {item['username']}")
+        if not data.get("admins"):
+            print("  （无）")
+        print("用户：")
+        for item in data.get("users") or []:
+            state = "已删除" if item.get("disabled") else "可登录"
+            name = item.get("display_name") or ""
+            extra = f"  {name}" if name and name != item["username"] else ""
+            print(f"  {item['username']}{extra}  {state}")
+        if not data.get("users"):
+            print("  （无）")
+    raise SystemExit(0)
+message = (data.get("error") or {}).get("message") or raw or "失败"
+print(message, file=sys.stderr)
+raise SystemExit(1)
+PY
+}
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  add-user)
+    name="${1:-}"
+    display="${2:-}"
+    if [[ -z "$name" ]]; then usage; exit 1; fi
+    password="$(read_password)"
+    payload="$(python3 -c 'import json,sys; print(json.dumps({"username":sys.argv[1],"password":sys.argv[2],"display_name":sys.argv[3]}, ensure_ascii=False))' "$name" "$password" "$display")"
+    call_api POST /users "$payload"
+    ;;
+  delete-user)
+    name="${1:-}"
+    if [[ -z "$name" ]]; then usage; exit 1; fi
+    call_api DELETE "/users/$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' "$name")"
+    ;;
+  add-admin)
+    name="${1:-}"
+    if [[ -z "$name" ]]; then usage; exit 1; fi
+    password="$(read_password)"
+    payload="$(python3 -c 'import json,sys; print(json.dumps({"username":sys.argv[1],"password":sys.argv[2]}, ensure_ascii=False))' "$name" "$password")"
+    call_api POST /admins "$payload"
+    ;;
+  delete-admin)
+    name="${1:-}"
+    if [[ -z "$name" ]]; then usage; exit 1; fi
+    call_api DELETE "/admins/$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' "$name")"
+    ;;
+  list)
+    call_api GET /accounts
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac

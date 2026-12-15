@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#6d5efc">
   <title>专注一下 · ADHD 任务与注意力管理</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=11">
+  <link rel="stylesheet" href="/static/css/style.css?v=14">
 </head>
 <body>
   <!-- 登录视图 -->
@@ -20,10 +20,7 @@
         <div id="login-error" class="form-error"></div>
         <button type="submit" class="btn-primary" id="login-submit">登录</button>
       </form>
-      <div class="login-toggle">
-        还没有账号？<a href="#" id="to-register">注册</a>
-      </div>
-      <p class="login-hint">任务由电脑上的 AI 助手创建，这里负责查看与打卡</p>
+      <p class="login-hint">账号由管理员开通，这里负责查看与打卡</p>
       <button type="button" id="native-permissions" class="btn-ghost hidden" style="margin-top:12px;width:100%">设置强提醒权限</button>
     </div>
   </div>
@@ -113,6 +110,10 @@
             <button type="button" class="dur-go" id="rest-custom-go">开始</button>
           </div>
           <button type="button" class="btn-ghost session-stop hidden" id="rest-stop">停止</button>
+          <div class="rest-inbox hidden" id="rest-inbox">
+            <div class="rest-site-title">收到的链接</div>
+            <div id="rest-link-list"></div>
+          </div>
           <div class="rest-sites">
             <div class="rest-site-title">逛一逛（到点会提醒你回来）</div>
             <div class="rest-site-grid" id="rest-site-grid"></div>
@@ -162,6 +163,7 @@
           <div id="stat-compare"></div>
         </div>
         <div class="milestone-note">所有对比都是「和过去的自己比」，不问别人，只看进步。</div>
+        <button type="button" class="logout-link" id="logout-link">退出登录</button>
       </section>
     </main>
 
@@ -208,11 +210,11 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/js/native.js?v=3"></script>
-  <script src="/static/js/api.js?v=7"></script>
-  <script src="/static/js/store.js?v=3"></script>
+  <script src="/static/js/native.js?v=4"></script>
+  <script src="/static/js/api.js?v=9"></script>
+  <script src="/static/js/store.js?v=4"></script>
   <script src="/static/js/ws.js?v=5"></script>
   <script src="/static/js/timer.js"></script>
-  <script src="/static/js/app.js?v=12"></script>
+  <script src="/static/js/app.js?v=17"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 """端到端冒烟测试：覆盖认证、任务状态机、核验、版本同步、统计、提醒。
 
 运行前需先启动服务：uvicorn server.main:app --port 8000
+账号由本机 127.0.0.1:8444 添加，不再走公开注册。
 """
 from __future__ import annotations
 
@@ -22,12 +23,34 @@ def client():
         yield c
 
 
+def _local_token() -> str:
+    path = os.path.join(os.path.dirname(__file__), "..", ".env")
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8"):
+            if line.startswith("LOCAL_ADMIN_TOKEN="):
+                return line.split("=", 1)[1].strip()
+    return os.environ.get("LOCAL_ADMIN_TOKEN", "")
+
+
 @pytest.fixture(scope="module")
 def user(client: httpx.Client):
     u = "smoke_" + uuid.uuid4().hex[:8]
-    r = client.post("/api/v1/auth/register", json={"username": u, "password": "testpass123"})
+    token = _local_token()
+    created = httpx.post(
+        "http://127.0.0.1:8444/users",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"username": u, "password": "testpass123"},
+        timeout=10,
+    )
+    assert created.status_code == 201, created.text
+    r = client.post("/api/v1/auth/login", json={"username": u, "password": "testpass123"})
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def test_register_closed(client):
+    r = client.post("/api/v1/auth/register", json={"username": "nobody", "password": "testpass123"})
+    assert r.status_code == 403
 
 
 def test_health(client):

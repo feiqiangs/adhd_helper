@@ -16,7 +16,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.adhd.shell.MainActivity
 import com.adhd.shell.R
-import com.adhd.shell.overlay.OverlayService
 
 /** 权限引导：逐项申请悬浮窗/通知/精确闹钟/电池白名单/小米自启动。 */
 class PermissionGuideActivity : AppCompatActivity() {
@@ -76,18 +75,11 @@ class PermissionGuideActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnDone).setOnClickListener {
-            if (OverlayService.canDraw(this)) OverlayService.ensureRunning(this)
             startActivity(Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             })
             finish()
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // 从系统设置返回后，若已授权则启动悬浮窗服务
-        if (OverlayService.canDraw(this)) OverlayService.ensureRunning(this)
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

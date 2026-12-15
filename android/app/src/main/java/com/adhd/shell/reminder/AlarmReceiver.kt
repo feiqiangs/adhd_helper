@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
-import com.adhd.shell.overlay.OverlayService
 import java.util.Calendar
 
 /**
@@ -84,8 +83,6 @@ class AlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // 确保悬浮窗服务在运行（可能进程被杀）
-        OverlayService.ensureRunning(ctx)
         ReminderEngine.handle(
             ctx,
             ReminderRequest(

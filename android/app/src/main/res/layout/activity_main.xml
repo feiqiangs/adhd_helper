@@ -47,6 +47,18 @@
             android:textSize="13sp" />
 
         <TextView
+            android:id="@+id/external_star"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:contentDescription="@string/external_star"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="☆"
+            android:textColor="@color/white"
+            android:textSize="22sp" />
+
+        <TextView
             android:id="@+id/external_back"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
@@ -80,6 +92,139 @@
             android:indeterminate="false"
             android:max="100"
             android:visibility="gone" />
+
+        <!-- 真机安装包不带服务器地址。第一次打开，或上次地址连不上时，停在这一页。 -->
+        <ScrollView
+            android:id="@+id/server_setup"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="24dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/server_setup_title"
+                    android:textColor="@color/ink"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/server_setup_desc"
+                    android:textColor="@color/ink_soft"
+                    android:textSize="14sp" />
+
+                <EditText
+                    android:id="@+id/server_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="20dp"
+                    android:background="@color/surface"
+                    android:hint="@string/server_input_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:maxLines="1"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:textColor="@color/ink"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/server_error"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:textColor="#C2410C"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/server_connect"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="16dp"
+                    android:backgroundTint="@color/brand"
+                    android:text="@string/server_connect"
+                    android:textColor="@color/white"
+                    android:textSize="16sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- 休息区外链上的提醒：盖在网页上，忽略后继续看网页，不整页切走。 -->
+        <FrameLayout
+            android:id="@+id/shell_reminder"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#99000000"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:layout_marginStart="28dp"
+                android:layout_marginEnd="28dp"
+                android:background="@drawable/bg_overlay_card"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:padding="22dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⏰"
+                    android:textSize="36sp" />
+
+                <TextView
+                    android:id="@+id/shell_reminder_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/ink"
+                    android:textSize="16sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/shell_reminder_dismiss"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="@color/surface"
+                        android:text="@string/shell_reminder_dismiss"
+                        android:textColor="@color/ink" />
+
+                    <Button
+                        android:id="@+id/shell_reminder_goto"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="@color/brand"
+                        android:text="@string/shell_reminder_goto"
+                        android:textColor="@color/white" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
     </FrameLayout>
 
     <!-- 外链把 H5 整页换掉了，底部五个入口用原生栏留在网页下面。 -->

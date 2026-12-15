@@ -22,4 +22,6 @@ class AuthService:
         user = self.users.get_by_username(username)
         if not user or not verify_password(password, user["password_hash"]):
             raise UnauthorizedError("用户名或密码错误")
+        if user.get("disabled"):
+            raise UnauthorizedError("这个账号已停用")
         return user

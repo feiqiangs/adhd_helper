@@ -5,7 +5,9 @@ import android.webkit.JavascriptInterface
 import com.adhd.shell.MainActivity
 import com.adhd.shell.reminder.AlarmReceiver
 import com.adhd.shell.reminder.ReminderEngine
+import com.adhd.shell.sync.WsClient
 import com.adhd.shell.util.Prefs
+import com.adhd.shell.util.RestSites
 
 /**
  * JS Bridge：H5 通过 window.Android 调用原生能力。
@@ -25,7 +27,24 @@ class WebAppInterface(private val activity: MainActivity) {
     @JavascriptInterface
     fun setToken(token: String) {
         Prefs.setToken(ctx, token)
-        com.adhd.shell.sync.WsClient.ensureConnected(ctx)
+        WsClient.ensureConnected(ctx)
+    }
+
+    @JavascriptInterface
+    fun clearToken() {
+        Prefs.clearToken(ctx)
+        WsClient.disconnect()
+    }
+
+    @JavascriptInterface
+    fun restSitesReady(): Boolean = RestSites.ready(ctx)
+
+    @JavascriptInterface
+    fun getRestSites(): String = RestSites.toJson(ctx)
+
+    @JavascriptInterface
+    fun saveRestSites(json: String) {
+        RestSites.replace(ctx, json)
     }
 
     @JavascriptInterface

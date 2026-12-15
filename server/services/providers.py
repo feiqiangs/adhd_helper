@@ -12,6 +12,7 @@ from .reminder_service import ReminderService
 from .report_service import ReportService
 from .stats_service import StatsService
 from .nudge_service import NudgeService
+from .rest_link_service import RestLinkService
 from .task_service import TaskService
 
 
@@ -48,3 +49,7 @@ def get_report_service(db: Database = Depends(get_db)) -> ReportService:
 
 def get_nudge_service(db: Database = Depends(get_db)) -> NudgeService:
     return NudgeService(db)
+
+
+def get_rest_link_service(db: Database = Depends(get_db)) -> RestLinkService:
+    return RestLinkService(db)

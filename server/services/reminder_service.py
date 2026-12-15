@@ -11,7 +11,7 @@ from typing import Any
 from ..db import utcnow
 from ..errors import ValidationError
 from ..logging_conf import get_logger
-from ..realtime import publish
+from ..realtime import manager, publish
 from ..repositories.user_repo import UserRepository
 
 log = get_logger(__name__)
@@ -56,14 +56,18 @@ class ReminderService:
                 (uid, task_id, content, trigger_at, source, utcnow()),
             )
             rid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        reminder = self._get(uid, rid)
-        # 立即推送一条提醒事件给在线 APP（由 APP 决定是否现在弹）
-        import asyncio
-        try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(publish(uid, "reminder", reminder))
-        except RuntimeError:
-            pass
+        return self._get(uid, rid)
+
+    async def create_and_push(
+        self, uid: int, task_id: int | None, content: str, trigger_at: str, source: str = "ai"
+    ) -> dict:
+        """落库后可靠推送：由 async 路由 await，避免 create_task 被 GC 丢掉。"""
+        reminder = self.create(uid, task_id, content, trigger_at, source)
+        await publish(uid, "reminder", reminder)
+        log.info(
+            "reminder pushed",
+            extra={"user_id": uid, "reminder_id": reminder.get("id"), "online": manager.online_count(uid)},
+        )
         return reminder
 
     def _get(self, uid: int, rid: int) -> dict:
