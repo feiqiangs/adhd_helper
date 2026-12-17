@@ -1,0 +1,20 @@
+---
+description: force_notify is the APP's P0 core feature — never regress delivery
+alwaysApply: true
+---
+
+# 强制通知（force_notify）是 P0
+
+对本产品，「强制通知」比普通到点提醒、休息区链接都更核心：AI 必须能随时把人拉回电脑，**用户手机一定要感知到**（弹窗 / 悬浮条 / 系统通知至少一种）。
+
+## 硬约束
+
+1. 只有「番茄专注计时正在进行」才可顺延；其它页面（待办/番茄/休息/外链/历史/里程碑/后台）都必须立刻呈现。
+2. 禁止再把站内强制通知「只交给 H5 WS」；原生必须自己弹（壳内卡 + 通知等），H5 只作兜底。
+3. 原生 WebSocket **不要**在 `onStop` 断开；进程启动（`AdhdApp`）有 token 就要连。
+4. 服务端推送后保持 `pending` 直到客户端 `ack`；失败可经 presence / `/nudges/pending` 补弹。
+5. MCP 工具名是 `force_notify`（已废弃 `nudge_while_resting`）。改这条链路前先想清楚会不会让用户「服务端说 delivered、手机却没反应」。
+
+## 验收
+
+改完强制通知相关代码后，必须让用户更新云端 + 重装 APK，再真实发一条 `force_notify` 看手机，不能只靠单元测试或 `delivered: true`。

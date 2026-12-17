@@ -20,6 +20,7 @@ description: >-
 
 ## 必做原则
 
+0. **强制通知是 P0**：需要用户回电脑时用 `force_notify`；手机必须能感知（弹窗/通知）。只有番茄专注计时中才顺延。改这条链路要当核心回归，不能「服务端 delivered 了手机却没反应」。
 1. 一天只推一件事：`recommended=true` 最多 2 个。
 2. 和昨天的自己比，禁止与他人排名。
 3. 完成判定权在 AI：用户点完成 → `reviewing`；用 `verify_completion` 核验。
