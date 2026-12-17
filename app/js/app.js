@@ -827,7 +827,7 @@
   };
 
   function showRestNudge(payload) {
-    if (state.page !== 'rest') return;
+    // 站内任意页都弹；外链由原生壳弹。只有番茄专注中才由原生顺延。
     const text = payload && payload.content ? payload.content : '';
     if (!text) return;
     if (payload.id && payload.id === state.shownNudgeId) return;

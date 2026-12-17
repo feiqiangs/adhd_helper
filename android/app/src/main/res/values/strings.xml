@@ -39,6 +39,8 @@
     <string name="shell_session_rest_dismiss">延迟休息</string>
     <string name="shell_session_rest_goto">返回工作</string>
     <string name="shell_session_rest_body">休息时间到了</string>
+    <string name="shell_nudge_dismiss">再歇一会</string>
+    <string name="shell_nudge_goto">去电脑上继续</string>
 
     <string name="server_setup_title">填写服务器地址</string>
     <string name="server_setup_desc">填写你的服务器地址，例如 http://域名:8443 或 http://IP:8443。</string>

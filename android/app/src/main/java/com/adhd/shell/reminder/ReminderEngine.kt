@@ -53,6 +53,8 @@ object ReminderEngine {
 
     @Volatile private var surface: ReminderSurface = ReminderSurface.BACKGROUND
     @Volatile private var inAppDelivery: ((ReminderRequest) -> Unit)? = null
+    @Volatile private var nudgeDelivery: ((String) -> Unit)? = null
+    private val pendingNudges = mutableListOf<String>()
 
     /** 站内页可自己弹提醒时，原生 WS 应跳过 ReminderEngine，避免与 H5 弹窗叠两次。 */
     fun shouldDeferToInAppUi(): Boolean = surface == ReminderSurface.IN_APP
@@ -70,6 +72,47 @@ object ReminderEngine {
     /** 本地闹钟 / 外链回站内：把文案交给 MainActivity 弹 H5 卡。 */
     fun setInAppDelivery(listener: ((ReminderRequest) -> Unit)?) {
         inAppDelivery = listener
+    }
+
+    /** 休息召回：外链/后台由壳弹；站内也可直接弹壳卡，避免必须停在休息页。 */
+    fun setNudgeDelivery(listener: ((String) -> Unit)?) {
+        nudgeDelivery = listener
+    }
+
+    /**
+     * AI 休息召回。规则：只有番茄专注计时中才顺延；其余（含休息区外链）都要立刻弹出。
+     */
+    fun handleNudge(ctx: Context, id: String, text: String) {
+        val body = text.ifBlank { "回到电脑上看看" }
+        if (Prefs.inFocus(ctx)) {
+            Log.d(TAG, "专注期，顺延召回: $id")
+            pendingNudges.add(body)
+            OverlayService.showDeferred(ctx)
+            return
+        }
+        Log.d(TAG, "呈现召回 surface=$surface id=$id")
+        when (surface) {
+            ReminderSurface.IN_APP, ReminderSurface.EXTERNAL -> {
+                nudgeDelivery?.invoke(body) ?: run {
+                    // 回调未挂上时退化为普通强提醒
+                    handle(ctx, ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true))
+                }
+            }
+            ReminderSurface.BACKGROUND -> {
+                wakeUp(ctx)
+                OverlayService.showBanner(ctx, "回电脑看看", body, null)
+                postNotification(
+                    ctx,
+                    ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true),
+                    silent = false,
+                    fullScreen = true,
+                )
+                launchAlarmActivity(
+                    ctx,
+                    ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true),
+                )
+            }
+        }
     }
 
     fun handle(ctx: Context, req: ReminderRequest) {
@@ -148,10 +191,16 @@ object ReminderEngine {
 
     /** 专注结束后调用：把顺延的提醒补呈现。 */
     fun flushDeferred(ctx: Context) {
-        if (pending.isEmpty()) return
-        val pendingCopy = pending.toList()
-        pending.clear()
-        pendingCopy.forEach { strong(ctx, it) }
+        if (pending.isNotEmpty()) {
+            val pendingCopy = pending.toList()
+            pending.clear()
+            pendingCopy.forEach { strong(ctx, it) }
+        }
+        if (pendingNudges.isNotEmpty()) {
+            val nudges = pendingNudges.toList()
+            pendingNudges.clear()
+            nudges.forEach { handleNudge(ctx, "nudge-flush-${System.currentTimeMillis()}", it) }
+        }
     }
 
     private fun wakeUp(ctx: Context) {

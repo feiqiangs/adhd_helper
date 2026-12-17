@@ -162,6 +162,9 @@ class MainActivity : AppCompatActivity() {
         ReminderEngine.setInAppDelivery { req ->
             runOnUiThread { deliverInAppReminder(req.body.ifBlank { req.title }) }
         }
+        ReminderEngine.setNudgeDelivery { text ->
+            runOnUiThread { showShellNudge(text) }
+        }
         startContent()
     }
 
@@ -411,6 +414,17 @@ class MainActivity : AppCompatActivity() {
         shellReminder.visibility = View.VISIBLE
     }
 
+    /** AI 召回：盖在当前页（含休息区外链）上；再歇一会留页，去电脑才回站内。 */
+    private fun showShellNudge(text: String) {
+        if (!::shellReminder.isInitialized) return
+        shellOverlayMode = "nudge"
+        shellReminderIco.text = "💻"
+        shellReminderBody.text = text.ifBlank { "回到电脑上看看" }
+        shellReminderDismiss.text = getString(R.string.shell_nudge_dismiss)
+        shellReminderGoto.text = getString(R.string.shell_nudge_goto)
+        shellReminder.visibility = View.VISIBLE
+    }
+
     /** 休息到点且仍在外链：盖在当前网页上，不切回 /app。 */
     private fun showShellRestDone() {
         if (!::shellReminder.isInitialized) return
@@ -425,9 +439,14 @@ class MainActivity : AppCompatActivity() {
     private fun onShellOverlayDismiss() {
         if (!::shellReminder.isInitialized) return
         shellReminder.visibility = View.GONE
-        if (shellOverlayMode == "session-rest") {
-            // 延迟休息：重开一段计时，网页不动。
-            extendRestOnExternal()
+        when (shellOverlayMode) {
+            "session-rest" -> {
+                // 延迟休息：重开一段计时，网页不动。
+                extendRestOnExternal()
+            }
+            "nudge" -> {
+                // 再歇一会：关掉弹层，继续留在当前网页。
+            }
         }
         shellOverlayMode = "reminder"
     }
@@ -454,6 +473,12 @@ class MainActivity : AppCompatActivity() {
                     .put("skipLocal", true)
                     .toString(),
             )
+            returnToApp("pomodoro")
+            return
+        }
+        if (mode == "nudge") {
+            Prefs.setRestReturnUrl(this, null)
+            Prefs.setRestHistoryHeld(this, false)
             returnToApp("pomodoro")
             return
         }

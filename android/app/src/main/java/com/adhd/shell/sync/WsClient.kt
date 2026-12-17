@@ -115,7 +115,7 @@ object WsClient {
             onEvent?.invoke(event, payload)
             when (event) {
                 "reminder" -> {
-                    // 站内 todo/app 页前台时 H5 WS 已弹页面内卡片；再走原生会叠 FullscreenAlarm。
+                    // 站内页由 H5 自己弹；外链/后台走原生，避免叠两层。
                     if (ReminderEngine.shouldDeferToInAppUi()) {
                         Log.d(TAG, "in-app UI active, skip native reminder for ${payload.optString("id")}")
                     } else {
@@ -130,6 +130,16 @@ object WsClient {
                                 snoozeCount = payload.optInt("snooze_count", 0),
                             ),
                         )
+                    }
+                }
+                "rest_nudge" -> {
+                    // 站内 H5 自己弹；外链/后台 H5 已卸掉，必须由壳弹。专注计时时顺延。
+                    val text = payload.optString("content", "").ifBlank { "回到电脑上看看" }
+                    val id = payload.optString("id", "nudge-${System.currentTimeMillis()}")
+                    if (ReminderEngine.shouldDeferToInAppUi()) {
+                        Log.d(TAG, "in-app UI active, H5 handles rest_nudge $id")
+                    } else {
+                        ReminderEngine.handleNudge(ctx, id, text)
                     }
                 }
                 "task_updated", "task_deleted" -> {
