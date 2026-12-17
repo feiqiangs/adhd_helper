@@ -827,9 +827,13 @@
   };
 
   function showRestNudge(payload) {
-    // 站内任意页都弹；外链由原生壳弹。只有番茄专注中才由原生顺延。
+    // 站内任意页都弹；外链由原生壳弹。番茄专注计时中不弹（原生 Prefs 会顺延）。
     const text = payload && payload.content ? payload.content : '';
     if (!text) return;
+    const focusOn = state.activeSession
+      && state.activeSession.kind === 'focus'
+      && Number(state.activeSession.endsAt) > Date.now();
+    if (focusOn) return;
     if (payload.id && payload.id === state.shownNudgeId) return;
     state.shownNudgeId = payload.id || 0;
     const ico = document.querySelector('.reminder-ico');

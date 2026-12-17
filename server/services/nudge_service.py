@@ -1,13 +1,14 @@
-"""休息区召回：AI 发一条消息，只在用户正打开休息区时弹给手机。
+"""召回消息：AI 发一条，立刻推到手机当前页。
 
-其它页面不弹。若发送时人不在休息区，消息先挂起，进入休息区时再弹一次，过期作废。
+规则：用户在待办 / 番茄 / 休息 / 历史 / 里程碑（含休息区外链）都应弹窗；
+只有客户端「番茄专注计时中」会顺延。人离线时先挂起，下次任意页上报 presence 再补弹，30 分钟过期。
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
 from ..db import utcnow
-from ..realtime import publish
+from ..realtime import manager, publish
 
 NUDGE_TTL = timedelta(minutes=30)
 ZONES = {"todo", "pomodoro", "rest", "history", "milestone"}
@@ -69,14 +70,14 @@ class NudgeService:
                 (uid, zone, utcnow()),
             )
         nudge = None
-        if zone == "rest":
-            pending = self._latest_pending(uid)
-            if pending:
-                nudge = await self._deliver(uid, pending)
+        # 离线期间挂起的召回：回到任意站内页都补弹（专注顺延由客户端处理）
+        pending = self._latest_pending(uid)
+        if pending:
+            nudge = await self._deliver(uid, pending)
         return {"zone": zone, "nudge": nudge}
 
     async def send(self, uid: int, content: str) -> dict:
-        """AI 召回。人在休息区就立刻推；否则挂起，等进入休息区再弹。"""
+        """立刻推送。在线则马上 delivered；离线则 pending，等任意页 presence 再补。"""
         now = utcnow()
         with self.db.connection() as conn:
             conn.execute(
@@ -92,7 +93,7 @@ class NudgeService:
         nudge = {"id": int(nid), "content": content.strip()}
         zone = self._zone(uid)
         delivered = False
-        if zone == "rest":
+        if manager.online_count(uid) > 0:
             await self._deliver(uid, nudge)
             delivered = True
         return {"ok": True, "id": nudge["id"], "delivered": delivered, "zone": zone or "unknown"}

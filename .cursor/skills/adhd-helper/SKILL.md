@@ -58,7 +58,7 @@ description: >-
 ## 提醒怎么选工具
 
 - 普通到点提醒 → `create_reminder`（会推到手机；专注计时中会顺延）
-- 人在休息（含休息区外链网页）时拉回电脑 → `nudge_while_resting`
+- 拉回电脑 → `nudge_while_resting`（任意页弹窗；仅番茄专注计时中顺延）
 - 给休息区留一个可点开的网页 → `send_rest_link`（不是弹窗召回）
 
 ## 工作流示例
@@ -67,4 +67,4 @@ description: >-
 
 **用户说做完了 / 给截图** → `list_tasks(include_done=true)` 找 `reviewing` → `verify_completion`。
 
-**用户在休息** → `send_rest_link` 或 `nudge_while_resting`，不要刷屏。
+**需要用户回电脑** → `nudge_while_resting`；只想塞一篇阅读材料 → `send_rest_link`。不要刷屏。

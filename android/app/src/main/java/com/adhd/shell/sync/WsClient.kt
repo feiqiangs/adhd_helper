@@ -133,10 +133,12 @@ object WsClient {
                     }
                 }
                 "rest_nudge" -> {
-                    // 站内 H5 自己弹；外链/后台 H5 已卸掉，必须由壳弹。专注计时时顺延。
+                    // 专注计时：原生统一顺延。站内非专注由 H5 弹；外链/后台由壳弹。
                     val text = payload.optString("content", "").ifBlank { "回到电脑上看看" }
                     val id = payload.optString("id", "nudge-${System.currentTimeMillis()}")
-                    if (ReminderEngine.shouldDeferToInAppUi()) {
+                    if (Prefs.inFocus(ctx)) {
+                        ReminderEngine.handleNudge(ctx, id, text)
+                    } else if (ReminderEngine.shouldDeferToInAppUi()) {
                         Log.d(TAG, "in-app UI active, H5 handles rest_nudge $id")
                     } else {
                         ReminderEngine.handleNudge(ctx, id, text)

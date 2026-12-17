@@ -1,4 +1,4 @@
-"""休息区召回：上报当前页面，以及 AI 发一条只在休息区弹出的消息。"""
+"""召回：上报当前页面，以及 AI 发一条立刻弹窗的消息（专注计时中由客户端顺延）。"""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
