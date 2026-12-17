@@ -7,24 +7,27 @@ alwaysApply: true
 
 云端 `~/adhd_helper` **不支持** `git clone` / `git fetch` / `git pull`。不要让用户跑 `./scripts/deploy-update.sh`（它依赖 git）。
 
-给用户更新命令时，一律用 raw.githubusercontent.com 覆盖文件，例如：
+给用户更新命令时，优先给**一条可复制、带进度**的块，不要让人干等无输出的 `start-server.sh`。
+
+首选（先 curl 下脚本再跑，云端无 git）：
 
 ```bash
 cd ~/adhd_helper
-BRANCH=cursor/某功能分支-f8c4   # 或 main
-BASE=https://raw.githubusercontent.com/feiqiangs/adhd_helper/$BRANCH
-
-curl -fsSL -o app/index.html "$BASE/app/index.html"
-curl -fsSL -o app/js/app.js "$BASE/app/js/app.js"
-# 按本次改动继续列 server/... 等文件
-
-./scripts/start-server.sh   # 改了 server/ 必须重启
+curl -fsSL -o scripts/curl-update.sh \
+  https://raw.githubusercontent.com/feiqiangs/adhd_helper/<branch>/scripts/curl-update.sh
+curl -fsSL -o scripts/start-server.sh \
+  https://raw.githubusercontent.com/feiqiangs/adhd_helper/<branch>/scripts/start-server.sh
+chmod +x scripts/curl-update.sh scripts/start-server.sh
+./scripts/curl-update.sh <branch> --restart \
+  app/index.html app/js/app.js \
+  server/services/nudge_service.py   # 按当次改动列路径
 ```
 
-也可用仓库脚本（同样不走 git）：
+若 `start-server.sh` 卡在 sudo，让用户改跑：
 
 ```bash
-./scripts/curl-update.sh <branch> <相对路径> [更多相对路径...]
+ADHD_SOFT_RESTART=1 ./scripts/start-server.sh
+# 或手动：sudo systemctl restart adhd-helper
 ```
 
-本机开发机可以照常 git；只有「更新云端」场景禁止提 git 拉代码。
+手写 for 循环也可以（每文件 echo 进度）。禁止提 `git clone/fetch/pull` 和 `deploy-update.sh`。

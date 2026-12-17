@@ -101,27 +101,19 @@ sudo ./scripts/install-server.sh
 
 ```bash
 cd ~/adhd_helper
-# 例：只更新 H5 + 召回相关服务端文件（按当次改动增减路径）
-./scripts/curl-update.sh cursor/rest-external-reminders-f8c4 \
-  app/index.html \
-  app/js/app.js \
+B=cursor/rest-external-reminders-f8c4
+U=https://raw.githubusercontent.com/feiqiangs/adhd_helper/$B
+curl -fsSL -o scripts/curl-update.sh "$U/scripts/curl-update.sh"
+curl -fsSL -o scripts/start-server.sh "$U/scripts/start-server.sh"
+chmod +x scripts/curl-update.sh scripts/start-server.sh
+./scripts/curl-update.sh "$B" --restart \
+  app/index.html app/js/app.js \
   server/services/nudge_service.py \
   server/api/nudges.py \
   server/mcp_server.py
-./scripts/start-server.sh
 ```
 
-等价手写：
-
-```bash
-cd ~/adhd_helper
-BRANCH=cursor/rest-external-reminders-f8c4
-BASE=https://raw.githubusercontent.com/feiqiangs/adhd_helper/$BRANCH
-curl -fsSL -o app/index.html "$BASE/app/index.html"
-curl -fsSL -o app/js/app.js "$BASE/app/js/app.js"
-# …按需继续 curl 其它相对路径…
-./scripts/start-server.sh
-```
+每行会打印 `↓ 路径 ... ok`；重启有超时，不会一直无输出干等。若卡在 sudo，用 `ADHD_SOFT_RESTART=1 ./scripts/start-server.sh`，或手动 `sudo systemctl restart adhd-helper`。
 
 本机已有完整 git 仓库时，仍可用：
 
