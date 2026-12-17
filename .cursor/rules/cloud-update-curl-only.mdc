@@ -1,0 +1,30 @@
+---
+description: Cloud ADHD server has no git; updates must use curl from GitHub raw
+alwaysApply: true
+---
+
+# 云端代码更新：只用 curl，不用 git
+
+云端 `~/adhd_helper` **不支持** `git clone` / `git fetch` / `git pull`。不要让用户跑 `./scripts/deploy-update.sh`（它依赖 git）。
+
+给用户更新命令时，一律用 raw.githubusercontent.com 覆盖文件，例如：
+
+```bash
+cd ~/adhd_helper
+BRANCH=cursor/某功能分支-f8c4   # 或 main
+BASE=https://raw.githubusercontent.com/feiqiangs/adhd_helper/$BRANCH
+
+curl -fsSL -o app/index.html "$BASE/app/index.html"
+curl -fsSL -o app/js/app.js "$BASE/app/js/app.js"
+# 按本次改动继续列 server/... 等文件
+
+./scripts/start-server.sh   # 改了 server/ 必须重启
+```
+
+也可用仓库脚本（同样不走 git）：
+
+```bash
+./scripts/curl-update.sh <branch> <相对路径> [更多相对路径...]
+```
+
+本机开发机可以照常 git；只有「更新云端」场景禁止提 git 拉代码。

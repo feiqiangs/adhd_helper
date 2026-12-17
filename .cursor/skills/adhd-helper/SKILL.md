@@ -44,6 +44,11 @@ description: >-
 
 更细的工具边界见同目录 `mcp-tools.md`。
 
+## 云端更新（硬约束）
+
+- 云端 `~/adhd_helper` **不能** `git clone` / `fetch` / `pull`，不要让用户跑 `deploy-update.sh`。
+- 更新一律 `curl` raw.githubusercontent.com，或 `./scripts/curl-update.sh <branch> <路径...>`，改了 `server/` 再 `./scripts/start-server.sh`。
+
 ## 环境约定（极易配错）
 
 - **只认本机 MCP / 环境变量里的地址与 Key，不要把真实域名或 Key 写进仓库。**

@@ -97,11 +97,39 @@ sudo ./scripts/install-server.sh
 
 ### 日常更新 / 启停
 
-```bash
-# 拉代码 + 装依赖 + 重启（可指定远程分支）
-./scripts/deploy-update.sh origin main
-# 或：./scripts/deploy-update.sh origin cursor/cloud-ready-f8c4
+云端机器若不能用 git，用 raw 覆盖文件（推荐）：
 
+```bash
+cd ~/adhd_helper
+# 例：只更新 H5 + 召回相关服务端文件（按当次改动增减路径）
+./scripts/curl-update.sh cursor/rest-external-reminders-f8c4 \
+  app/index.html \
+  app/js/app.js \
+  server/services/nudge_service.py \
+  server/api/nudges.py \
+  server/mcp_server.py
+./scripts/start-server.sh
+```
+
+等价手写：
+
+```bash
+cd ~/adhd_helper
+BRANCH=cursor/rest-external-reminders-f8c4
+BASE=https://raw.githubusercontent.com/feiqiangs/adhd_helper/$BRANCH
+curl -fsSL -o app/index.html "$BASE/app/index.html"
+curl -fsSL -o app/js/app.js "$BASE/app/js/app.js"
+# …按需继续 curl 其它相对路径…
+./scripts/start-server.sh
+```
+
+本机已有完整 git 仓库时，仍可用：
+
+```bash
+./scripts/deploy-update.sh origin main
+```
+
+```bash
 # 只重启
 ./scripts/start-server.sh
 
