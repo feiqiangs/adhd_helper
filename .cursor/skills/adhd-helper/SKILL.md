@@ -39,7 +39,7 @@ description: >-
 | 拆任务写入 | `create_task` / `update_task` |
 | 核验完成 | `verify_completion`；主动改状态 `set_task_status` |
 | 提醒 | `create_reminder` / `list_reminders` |
-| 休息区 | `send_rest_link` / `nudge_while_resting` |
+| 强制通知 / 休息区 | `force_notify` / `send_rest_link` |
 | 报表 | `get_report_data` / `save_report` / `get_stats` / `get_history` |
 
 更细的工具边界见同目录 `mcp-tools.md`。
@@ -58,7 +58,7 @@ description: >-
 ## 提醒怎么选工具
 
 - 普通到点提醒 → `create_reminder`（会推到手机；专注计时中会顺延）
-- 拉回电脑 → `nudge_while_resting`（任意页弹窗；仅番茄专注计时中顺延）
+- 强制通知拉回电脑 → `force_notify`（任意页弹窗；仅番茄专注计时中顺延）
 - 给休息区留一个可点开的网页 → `send_rest_link`（不是弹窗召回）
 
 ## 工作流示例
@@ -67,4 +67,4 @@ description: >-
 
 **用户说做完了 / 给截图** → `list_tasks(include_done=true)` 找 `reviewing` → `verify_completion`。
 
-**需要用户回电脑** → `nudge_while_resting`；只想塞一篇阅读材料 → `send_rest_link`。不要刷屏。
+**需要用户回电脑** → `force_notify`；只想塞一篇阅读材料 → `send_rest_link`。不要刷屏。
