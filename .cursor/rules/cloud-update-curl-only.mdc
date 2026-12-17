@@ -31,3 +31,8 @@ ADHD_SOFT_RESTART=1 ./scripts/start-server.sh
 ```
 
 手写 for 循环也可以（每文件 echo 进度）。禁止提 `git clone/fetch/pull` 和 `deploy-update.sh`。
+
+若 `raw.githubusercontent.com` SSL 超时（国内云常见），让用户：
+1. 先更新带镜像重试的 `scripts/curl-update.sh`（jsdelivr → gitmirror → ghproxy → raw）
+2. 或单文件：`curl -fsSL -o PATH "https://cdn.jsdelivr.net/gh/feiqiangs/adhd_helper@BRANCH/PATH"`
+3. 再 `./scripts/start-server.sh --soft`
