@@ -731,10 +731,9 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    /** 离开应用就断开原生长连接。回到前台时 onResume 会再连。 */
+    /** 进后台仍保持原生长连接，强制通知才能稳定送达。 */
     override fun onStop() {
         ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
-        WsClient.disconnect()
         super.onStop()
     }
 
@@ -762,6 +761,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
         ReminderEngine.setInAppDelivery(null)
+        ReminderEngine.setNudgeDelivery(null)
         WsClient.setEventListener { _, _ -> }
         super.onDestroy()
     }

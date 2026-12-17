@@ -1,4 +1,4 @@
-"""召回：上报当前页面，以及 AI 发一条立刻弹窗的消息（专注计时中由客户端顺延）。"""
+"""强制通知：上报当前页面、发送、确认已展示。"""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
@@ -19,6 +19,14 @@ async def set_presence(
     return await service.set_zone(uid, payload.zone)
 
 
+@router.get("/nudges/pending")
+async def get_pending_nudge(
+    uid: int = Depends(current_user_id),
+    service=Depends(get_nudge_service),
+):
+    return await service.pending(uid)
+
+
 @router.post("/nudges", status_code=201)
 async def send_nudge(
     payload: NudgeIn,
@@ -26,3 +34,12 @@ async def send_nudge(
     service=Depends(get_nudge_service),
 ):
     return await service.send(uid, payload.content)
+
+
+@router.post("/nudges/{nudge_id}/ack")
+async def ack_nudge(
+    nudge_id: int,
+    uid: int = Depends(current_user_id),
+    service=Depends(get_nudge_service),
+):
+    return await service.ack(uid, nudge_id)

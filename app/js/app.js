@@ -843,11 +843,21 @@
     $('#reminder-popup').dataset.mode = 'nudge';
     $('#reminder-content').textContent = text;
     $('#reminder-popup').classList.remove('hidden');
+    if (payload.id) {
+      API.ackNudge(payload.id).catch(() => {});
+    }
   }
 
   async function reportZone(zone) {
     try {
       const data = await API.reportZone(zone);
+      if (data && data.nudge) showRestNudge(data.nudge);
+    } catch {}
+  }
+
+  async function pullPendingNudge() {
+    try {
+      const data = await API.pendingNudge();
       if (data && data.nudge) showRestNudge(data.nudge);
     } catch {}
   }
@@ -859,7 +869,10 @@
     if (!token) return;
     state.ws = new WSClient(token);
     state.ws.on('status', (s) => setSyncStatus(s === 'online' ? '实时' : '离线'));
-    state.ws.on('connected', () => syncTasks()); // 重连后权威同步，修复缓存偏差
+    state.ws.on('connected', () => {
+      syncTasks();
+      pullPendingNudge(); // WS 重连后补拉未确认的强制通知
+    });
     state.ws.on('refresh_needed', () => syncTasks());
     state.ws.on('task_updated', (payload) => {
       // 用服务端下发的版本判断缓存是否过期
@@ -875,8 +888,7 @@
       showReminder(text);
     });
     state.ws.on('rest_nudge', (payload) => {
-      // 原生壳已用自己的 WS 弹壳内卡；浏览器调试才由 H5 弹，避免叠两层。
-      if (NativeBridge.isNative()) return;
+      // 原生也会弹；H5 再兜一层。shownNudgeId 去重，避免叠两次。
       showRestNudge(payload);
     });
     state.ws.on('rest_link', (payload) => {

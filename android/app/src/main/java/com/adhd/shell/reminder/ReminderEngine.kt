@@ -80,7 +80,7 @@ object ReminderEngine {
     }
 
     /**
-     * AI 休息召回。规则：只有番茄专注计时中才顺延；其余（含休息区外链）都要立刻弹出。
+     * 强制通知。只有番茄专注计时中才顺延；其余多通道齐发，避免单一弹窗路径失败。
      */
     fun handleNudge(ctx: Context, id: String, text: String) {
         val body = text.ifBlank { "回到电脑上看看" }
@@ -91,28 +91,16 @@ object ReminderEngine {
             return
         }
         Log.d(TAG, "呈现召回 surface=$surface id=$id")
-        when (surface) {
-            ReminderSurface.IN_APP, ReminderSurface.EXTERNAL -> {
-                nudgeDelivery?.invoke(body) ?: run {
-                    // 回调未挂上时退化为普通强提醒
-                    handle(ctx, ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true))
-                }
-            }
-            ReminderSurface.BACKGROUND -> {
-                wakeUp(ctx)
-                OverlayService.showBanner(ctx, "回电脑看看", body, null)
-                postNotification(
-                    ctx,
-                    ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true),
-                    silent = false,
-                    fullScreen = true,
-                )
-                launchAlarmActivity(
-                    ctx,
-                    ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true),
-                )
-            }
+        val req = ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true)
+        // 多通道：壳内卡 + 悬浮条 + 系统通知；后台再加全屏闹钟。
+        wakeUp(ctx)
+        runCatching { nudgeDelivery?.invoke(body) }
+        OverlayService.showBanner(ctx, req.title, req.body, null)
+        postNotification(ctx, req, silent = false, fullScreen = true)
+        if (surface == ReminderSurface.BACKGROUND || nudgeDelivery == null) {
+            launchAlarmActivity(ctx, req)
         }
+        com.adhd.shell.sync.NudgeAck.ackAsync(ctx, id)
     }
 
     fun handle(ctx: Context, req: ReminderRequest) {
