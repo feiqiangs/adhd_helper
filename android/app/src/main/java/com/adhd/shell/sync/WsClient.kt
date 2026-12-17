@@ -133,16 +133,11 @@ object WsClient {
                     }
                 }
                 "rest_nudge" -> {
-                    // 专注计时：原生统一顺延。站内非专注由 H5 弹；外链/后台由壳弹。
+                    // 强制通知一律走原生壳弹窗（专注中顺延）。不把站内交给 H5 WS，
+                    // 避免「原生在线算 delivered、H5 没连上 → 用户看不到」的空窗。
                     val text = payload.optString("content", "").ifBlank { "回到电脑上看看" }
                     val id = payload.optString("id", "nudge-${System.currentTimeMillis()}")
-                    if (Prefs.inFocus(ctx)) {
-                        ReminderEngine.handleNudge(ctx, id, text)
-                    } else if (ReminderEngine.shouldDeferToInAppUi()) {
-                        Log.d(TAG, "in-app UI active, H5 handles rest_nudge $id")
-                    } else {
-                        ReminderEngine.handleNudge(ctx, id, text)
-                    }
+                    ReminderEngine.handleNudge(ctx, id, text)
                 }
                 "task_updated", "task_deleted" -> {
                     // H5 有自己的 WS 与同步；原生层只需在收到时确保悬浮服务在

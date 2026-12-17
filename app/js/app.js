@@ -874,7 +874,11 @@
       const text = payload && payload.content ? payload.content : '该看看待办啦';
       showReminder(text);
     });
-    state.ws.on('rest_nudge', (payload) => showRestNudge(payload));
+    state.ws.on('rest_nudge', (payload) => {
+      // 原生壳已用自己的 WS 弹壳内卡；浏览器调试才由 H5 弹，避免叠两层。
+      if (NativeBridge.isNative()) return;
+      showRestNudge(payload);
+    });
     state.ws.on('rest_link', (payload) => {
       if (!payload || !payload.url) return;
       const rest = (state.restLinks || []).filter((item) => item.id !== payload.id);
