@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import com.adhd.shell.overlay.OverlayService
 import com.adhd.shell.reminder.ReminderChannels
 import com.adhd.shell.sync.WsClient
 import com.adhd.shell.util.Prefs
@@ -17,6 +18,7 @@ class AdhdApp : Application() {
         if (!Prefs.getToken(this).isNullOrBlank()) {
             WsClient.ensureConnected(this)
         }
+        OverlayService.ensureRunning(this)
     }
 
     private fun createChannels() {

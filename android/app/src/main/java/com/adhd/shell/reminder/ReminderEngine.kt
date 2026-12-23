@@ -144,12 +144,17 @@ object ReminderEngine {
         }
     }
 
-    /** 专注或休息计时到点：拉回主界面弹出选择，不走普通强提醒。 */
+    /** 专注或休息计时到点：拉回主界面弹出选择。休息到点同时走灵动球提醒。 */
     fun fireSession(ctx: Context, kind: String) {
         val safe = if (kind == "rest") "rest" else "focus"
         if (safe == "focus") Prefs.setFocusUntil(ctx, 0L)
         val title = if (safe == "rest") "休息时间到了" else "专注时间到了"
         val body = if (safe == "rest") "可以再歇一会，或回到工作" else "可以再专注一会，或去休息"
+        if (safe == "rest") {
+            // 先清休息标记，球才能从「歇」切到红色「!」；后台拉不起页面时也要让人看见。
+            Prefs.setRestSessionActive(ctx, false)
+            OverlayService.showBanner(ctx, title, body, null, sessionKind = "rest")
+        }
         val launch = Intent(ctx, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(MainActivity.EXTRA_SESSION, safe)

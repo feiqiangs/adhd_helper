@@ -555,11 +555,12 @@
     });
     if ($('#rest-timer')) $('#rest-timer').textContent = `默认 ${mins} 分钟`;
     if ($('#rest-status')) {
-      $('#rest-status').textContent = '累了就歇一会；点开链接会按默认时长自动计时';
+      $('#rest-status').textContent = '累了就歇一会；点开始休息，或点开链接都会按默认时长计时';
     }
     if ($('#rest-default-hint')) {
-      $('#rest-default-hint').textContent = `先选默认时长，点开下面链接就会自动开始计时（当前 ${mins} 分钟）`;
+      $('#rest-default-hint').textContent = `先选默认时长，再点开始休息；点开下面链接也会自动计时（当前 ${mins} 分钟）`;
     }
+    $('#rest-start') && $('#rest-start').classList.remove('hidden');
   }
 
   function setRestDefault(minutes, { persist = true, quiet = false } = {}) {
@@ -589,6 +590,7 @@
     const running = !!(s && s.endsAt > Date.now());
     $('#focus-stop') && $('#focus-stop').classList.toggle('hidden', !(running && s.kind === 'focus'));
     $('#rest-stop') && $('#rest-stop').classList.toggle('hidden', !(running && s.kind === 'rest'));
+    $('#rest-start') && $('#rest-start').classList.toggle('hidden', !!(running && s.kind === 'rest'));
     $$('#focus-durs .dur-chip').forEach((b) => b.classList.toggle('on', running && s.kind === 'focus' && Number(b.dataset.min) === s.minutes));
     if (!running) {
       if ($('#timer-sub')) $('#timer-sub').textContent = '选择时长';
@@ -1178,7 +1180,7 @@
     });
     $$('[data-close-sheet]').forEach((el) => el.addEventListener('click', closeSheet));
 
-    // 专注：点时长即开始。休息：点时长只设默认，点开链接才自动计时。
+    // 专注：点时长即开始。休息：点时长只设默认，点「开始休息」或点开链接才开始计时。
     $('#focus-durs').addEventListener('click', (e) => {
       const btn = e.target.closest('.dur-chip');
       if (btn) beginSession('focus', btn.dataset.min);
@@ -1203,6 +1205,15 @@
         return;
       }
       setRestDefault($('#rest-custom').value);
+    });
+    $('#rest-start').addEventListener('click', () => {
+      const cur = state.activeSession;
+      if (cur && cur.kind === 'rest' && cur.endsAt > Date.now()) return;
+      const custom = ($('#rest-custom') && $('#rest-custom').value || '').trim();
+      if (custom) {
+        if (!setRestDefault(custom, { quiet: true })) return;
+      }
+      beginSession('rest', state.restMin || 5);
     });
     $('#rest-stop').addEventListener('click', stopSession);
     // 点开收到的链接 / 逛一逛：自动开休息计时

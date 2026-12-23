@@ -14,13 +14,13 @@
 
 | 能力 | 实现位置 | 说明 |
 | --- | --- | --- |
-| 悬浮球 + 提醒卡片 | `overlay/OverlayService.kt` | 前台服务常驻，`TYPE_APPLICATION_OVERLAY`，可拖动，点击回待办 |
+| 灵动球 + 提醒卡片 | `overlay/OverlayService.kt` | 前台服务常驻灵动球，`TYPE_APPLICATION_OVERLAY`；其它 APP 在前台时仍可见。可拖动、吸边半隐藏，点击回待办。提醒时球旁弹出卡片 |
 | 锁屏全屏强提醒 | `reminder/FullscreenAlarmActivity.kt` | 锁屏之上显示、点亮屏幕、响铃+震动、查看待办/推迟/忽略 |
 | 精确闹钟 | `reminder/AlarmReceiver.kt` | `setExactAndAllowWhileIdle`，支持推迟10分钟重排 |
 | 提醒决策引擎 | `reminder/ReminderEngine.kt` | 专注期顺延、静默期降级、2次未回应静默、强/弱渠道分流 |
 | 静默期 | `reminder/QuietHours.kt` | 21:00后 / 10:00前 / 12:00–14:00，与服务端一致 |
 | WebSocket 长连接 | `sync/WsClient.kt` | OkHttp WS，心跳+指数退避重连，接收 reminder/task_updated |
-| 开机自启恢复 | `reminder/BootReceiver.kt` | 重启后恢复悬浮窗服务与长连接 |
+| 开机自启恢复 | `reminder/BootReceiver.kt` | 重启后恢复灵动球与长连接 |
 | 权限引导 | `permission/PermissionGuideActivity.kt` | 悬浮窗/通知/精确闹钟/电池白名单/小米自启动 |
 | JS Bridge | `bridge/WebAppInterface.kt` | H5 调原生：setToken/startFocus/endFocus/scheduleReminder/openPermissionGuide |
 | WebView 壳 | `MainActivity.kt` | 加载 `${SERVER_BASE_URL}/app`，外链交系统浏览器 |
@@ -49,7 +49,7 @@ source setup-local-env.sh
 
 ## 小米必开的权限（否则强提醒不工作）
 
-- **悬浮窗**：应用设置 → 悬浮窗 → 允许
+- **悬浮窗**：应用设置 → 悬浮窗 → 允许（授权后显示常驻灵动球）
 - **自启动**：应用设置 → 自启动 → 打开（重启后提醒不丢）
 - **省电策略**：改为「无限制」或加入电池优化白名单（否则后台被杀）
 - **通知**：允许（锁屏提醒依赖）
@@ -97,4 +97,4 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - 权限引导强化：做成"自用手动授权清单"给 HyperOS 精确路径（P0）
 - **MiPush 接入**（按需）：仅当 ntfy 送达不可靠时升级，届时需开发者认证 + channel/模板，详见 `../docs/hyperos-adaptation.md`
 - 小米超级岛跳过；小部件「今日一件事」P2 可选；网页秒开引擎需审核、自用不接，WebView 保底
-- 桌宠式悬浮窗形态、静默期/工作时段的可视化配置
+- 灵动球小动物皮肤、静默期/工作时段的可视化配置

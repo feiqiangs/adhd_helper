@@ -38,6 +38,17 @@
             <Button android:id="@+id/btnOverlay" android:text="去开启" android:layout_width="wrap_content" android:layout_height="wrap_content" />
         </LinearLayout>
 
+        <!-- 灵动球 -->
+        <LinearLayout android:id="@+id/rowOrb" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:background="@color/surface" android:padding="16dp" android:layout_marginBottom="10dp"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:text="@string/permission_orb" android:textSize="16sp" android:textStyle="bold" android:textColor="@color/ink" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                <TextView android:text="@string/permission_orb_desc" android:textSize="12sp" android:textColor="@color/ink_soft" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" />
+            </LinearLayout>
+            <Button android:id="@+id/btnOrb" android:text="@string/permission_orb_off" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+        </LinearLayout>
+
         <!-- 通知 -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:background="@color/surface" android:padding="16dp" android:layout_marginBottom="10dp"

@@ -31,6 +31,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.adhd.shell.bridge.WebAppInterface
+import com.adhd.shell.overlay.OverlayService
 import com.adhd.shell.permission.PermissionGuideActivity
 import com.adhd.shell.reminder.AlarmReceiver
 import com.adhd.shell.reminder.ReminderEngine
@@ -506,6 +507,7 @@ class MainActivity : AppCompatActivity() {
             triggerAtMs = ends,
         )
         FocusSessionSync.flushAsync(this)
+        OverlayService.refreshState(this)
         Prefs.setSessionBridge(
             this,
             JSONObject()
@@ -719,6 +721,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (::webView.isInitialized) webView.onResume()
         if (Prefs.getToken(this) != null) WsClient.ensureConnected(this)
+        OverlayService.ensureRunning(this)
+        OverlayService.refreshState(this)
         FocusSessionSync.flushAsync(this)
         handleIntent(intent)
         takeSessionIntent(intent)
@@ -744,6 +748,14 @@ class MainActivity : AppCompatActivity() {
             )
         }
         if (BuildConfig.DEBUG) {
+            if (i?.getBooleanExtra("demo_orb_banner", false) == true) {
+                i.removeExtra("demo_orb_banner")
+                OverlayService.showBanner(this, "回电脑看看", "灵动球提醒演示", null)
+            }
+            if (i?.getBooleanExtra("demo_rest_end", false) == true) {
+                i.removeExtra("demo_rest_end")
+                ReminderEngine.fireSession(this, "rest")
+            }
             val openUrl = i?.getStringExtra(EXTRA_OPEN_URL)?.takeIf { isExternalUrl(it) }
             if (openUrl != null) {
                 i.removeExtra(EXTRA_OPEN_URL)

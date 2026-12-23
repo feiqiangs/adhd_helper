@@ -127,7 +127,7 @@ def create_app() -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     def root():
-        return {"service": "adhd-server", "docs": "/docs", "app": "/app", "portal": "/portal"}
+        return FileResponse(str(APP_DIR / "landing.html"), headers={"Cache-Control": "no-cache"})
 
     return app
 

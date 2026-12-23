@@ -12,4 +12,13 @@
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>
     <color name="transparent">#00000000</color>
+    <color name="orb_idle_start">#8B7CFF</color>
+    <color name="orb_idle_end">#6D5EFC</color>
+    <color name="orb_focus_start">#5B4FE0</color>
+    <color name="orb_focus_end">#3D34B0</color>
+    <color name="orb_rest_start">#FFB06A</color>
+    <color name="orb_rest_end">#FF8A3D</color>
+    <color name="orb_alert_start">#FF7A7A</color>
+    <color name="orb_alert_end">#E24B4B</color>
+    <color name="orb_glow">#666D5EFC</color>
 </resources>

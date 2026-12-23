@@ -3,6 +3,7 @@ package com.adhd.shell.bridge
 import android.content.Context
 import android.webkit.JavascriptInterface
 import com.adhd.shell.MainActivity
+import com.adhd.shell.overlay.OverlayService
 import com.adhd.shell.reminder.AlarmReceiver
 import com.adhd.shell.reminder.ReminderEngine
 import com.adhd.shell.sync.WsClient
@@ -60,11 +61,13 @@ class WebAppInterface(private val activity: MainActivity) {
     fun startFocus(minutes: Int) {
         val until = System.currentTimeMillis() + minutes * 60_000L
         Prefs.setFocusUntil(ctx, until)
+        OverlayService.refreshState(ctx)
     }
 
     @JavascriptInterface
     fun endFocus() {
         Prefs.setFocusUntil(ctx, 0L)
+        OverlayService.refreshState(ctx)
         activity.runOnUiThread { ReminderEngine.flushDeferred(ctx) }
     }
 
@@ -93,6 +96,7 @@ class WebAppInterface(private val activity: MainActivity) {
             taskId = null,
             triggerAtMs = ends,
         )
+        OverlayService.refreshState(ctx)
     }
 
     @JavascriptInterface
@@ -101,6 +105,7 @@ class WebAppInterface(private val activity: MainActivity) {
         AlarmReceiver.cancel(ctx, "session:$safe")
         if (safe == "focus") Prefs.setFocusUntil(ctx, 0L)
         else Prefs.setRestSessionActive(ctx, false)
+        OverlayService.refreshState(ctx)
     }
 
     /** 这次休息里最后打开的网页。没有则空字符串。 */

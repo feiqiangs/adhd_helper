@@ -21,6 +21,10 @@ object Prefs {
     private const val K_LOCAL_REST_ACKS = "local_rest_acks_json"
     private const val K_REST_REMOTE_LOGGED = "rest_remote_logged"
     private const val K_REST_SITES = "rest_sites_local"
+    private const val K_ORB_ENABLED = "orb_enabled"
+    private const val K_ORB_X = "orb_x"
+    private const val K_ORB_Y = "orb_y"
+    private const val K_ORB_SIDE = "orb_side"
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -146,4 +150,20 @@ object Prefs {
     fun getRestSitesJson(ctx: Context): String = sp(ctx).getString(K_REST_SITES, "[]") ?: "[]"
     fun setRestSitesJson(ctx: Context, json: String) =
         sp(ctx).edit().putString(K_REST_SITES, json).apply()
+
+    /** 灵动球默认开启；长按收起后关掉，权限页可再打开。 */
+    fun orbEnabled(ctx: Context): Boolean = sp(ctx).getBoolean(K_ORB_ENABLED, true)
+    fun setOrbEnabled(ctx: Context, enabled: Boolean) =
+        sp(ctx).edit().putBoolean(K_ORB_ENABLED, enabled).apply()
+
+    fun getOrbX(ctx: Context): Int = sp(ctx).getInt(K_ORB_X, Int.MIN_VALUE)
+    fun getOrbY(ctx: Context): Int = sp(ctx).getInt(K_ORB_Y, Int.MIN_VALUE)
+    fun getOrbSide(ctx: Context): String = sp(ctx).getString(K_ORB_SIDE, "right") ?: "right"
+    fun setOrbPosition(ctx: Context, x: Int, y: Int, side: String) {
+        sp(ctx).edit()
+            .putInt(K_ORB_X, x)
+            .putInt(K_ORB_Y, y)
+            .putString(K_ORB_SIDE, side)
+            .apply()
+    }
 }

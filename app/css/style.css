@@ -132,6 +132,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
   border:none;border-radius:12px;font-size:15px;font-weight:600}
 .session-stop{display:block;width:100%;margin-top:10px}
 .session-stop.hidden{display:none}
+.rest-start{width:100%;margin-top:12px}
+.rest-start.hidden{display:none}
 .history-clear{width:100%;margin-top:18px}
 .timer-note,.rest-note{font-size:12px;color:#9aa0b0;line-height:1.6;margin-top:18px;padding:0 12px}
 .cheer-marquee{position:fixed;z-index:25;left:50%;transform:translateX(-50%);

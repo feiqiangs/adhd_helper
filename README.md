@@ -25,7 +25,7 @@ adhd/
 │   ├── index.html
 │   ├── css/style.css
 │   └── js/{api,store,ws,timer,app,native}.js
-├── android/                     # Android 原生薄壳原型（悬浮窗 + 强提醒）
+├── android/                     # Android 原生薄壳原型（灵动球悬浮窗 + 强提醒）
 │   ├── app/src/main/java/com/adhd/shell/   # Kotlin：overlay/reminder/sync/bridge/permission
 │   └── README.md                # 编译与小米权限说明
 ├── docs/                        # 数据模型/状态机、MCP 工具、设计理念、HyperOS 适配方案
@@ -48,6 +48,7 @@ APP_ENV=dev uvicorn server.main:app --host 127.0.0.1 --port 8000
 ```
 
 - 健康检查：`/health`、`/ready`
+- **介绍页**：`http://127.0.0.1:8000/`
 - **H5 客户端**：`http://127.0.0.1:8000/app`
 - **接入页**（生成密钥 / MCP 配置 / 示例）：`http://127.0.0.1:8000/portal`（需登录）
 - API 文档：`http://127.0.0.1:8000/docs`
