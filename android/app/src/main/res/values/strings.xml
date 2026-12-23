@@ -15,11 +15,15 @@
     <string name="channel_reminder_name">任务提醒</string>
     <string name="channel_reminder_desc">到点提醒你回到待办，支持锁屏全屏显示</string>
     <string name="channel_overlay_name">悬浮窗服务</string>
-    <string name="channel_overlay_desc">提醒出现时短暂显示，不常驻</string>
+    <string name="channel_overlay_desc">灵动球常驻显示，提醒时再弹出卡片</string>
 
     <string name="permission_guide_title">开启强提醒所需权限</string>
     <string name="permission_overlay">悬浮窗权限</string>
-    <string name="permission_overlay_desc">让提醒卡片浮在微信、抖音之上，点一下就能回到待办</string>
+    <string name="permission_overlay_desc">让灵动球浮在微信、抖音之上，点一下就能回到待办</string>
+    <string name="permission_orb">显示灵动球</string>
+    <string name="permission_orb_desc">其它应用打开时也保持可见；长按灵动球可收起</string>
+    <string name="permission_orb_on">已显示</string>
+    <string name="permission_orb_off">去开启</string>
     <string name="permission_notification">通知权限</string>
     <string name="permission_notification_desc">用于锁屏提醒和状态通知</string>
     <string name="permission_alarm">精确闹钟</string>
@@ -39,6 +43,8 @@
     <string name="shell_session_rest_dismiss">延迟休息</string>
     <string name="shell_session_rest_goto">返回工作</string>
     <string name="shell_session_rest_body">休息时间到了</string>
+    <string name="shell_nudge_dismiss">再歇一会</string>
+    <string name="shell_nudge_goto">去电脑上继续</string>
 
     <string name="server_setup_title">填写服务器地址</string>
     <string name="server_setup_desc">填写你的服务器地址，例如 http://域名:8443 或 http://IP:8443。</string>
@@ -48,5 +54,10 @@
     <string name="server_unreachable">连不上服务器。请确认地址，以及云服务器安全组已放行端口。</string>
 
     <string name="overlay_click_hint">点开回到待办</string>
+    <string name="overlay_rest_hint">点开选择</string>
     <string name="overlay_focus_hint">专注中，提醒已顺延</string>
+    <string name="orb_hidden">灵动球已收起，可在权限页重新打开</string>
+    <string name="orb_need_overlay">请先开启悬浮窗权限，才能显示灵动球</string>
+    <string name="orb_notification_title">灵动球</string>
+    <string name="orb_notification_text">正在其它应用上方显示</string>
 </resources>

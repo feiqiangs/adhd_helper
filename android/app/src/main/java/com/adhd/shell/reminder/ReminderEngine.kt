@@ -53,6 +53,8 @@ object ReminderEngine {
 
     @Volatile private var surface: ReminderSurface = ReminderSurface.BACKGROUND
     @Volatile private var inAppDelivery: ((ReminderRequest) -> Unit)? = null
+    @Volatile private var nudgeDelivery: ((String) -> Unit)? = null
+    private val pendingNudges = mutableListOf<String>()
 
     /** 站内页可自己弹提醒时，原生 WS 应跳过 ReminderEngine，避免与 H5 弹窗叠两次。 */
     fun shouldDeferToInAppUi(): Boolean = surface == ReminderSurface.IN_APP
@@ -70,6 +72,35 @@ object ReminderEngine {
     /** 本地闹钟 / 外链回站内：把文案交给 MainActivity 弹 H5 卡。 */
     fun setInAppDelivery(listener: ((ReminderRequest) -> Unit)?) {
         inAppDelivery = listener
+    }
+
+    /** 休息召回：外链/后台由壳弹；站内也可直接弹壳卡，避免必须停在休息页。 */
+    fun setNudgeDelivery(listener: ((String) -> Unit)?) {
+        nudgeDelivery = listener
+    }
+
+    /**
+     * 强制通知。只有番茄专注计时中才顺延；其余多通道齐发，避免单一弹窗路径失败。
+     */
+    fun handleNudge(ctx: Context, id: String, text: String) {
+        val body = text.ifBlank { "回到电脑上看看" }
+        if (Prefs.inFocus(ctx)) {
+            Log.d(TAG, "专注期，顺延召回: $id")
+            pendingNudges.add(body)
+            OverlayService.showDeferred(ctx)
+            return
+        }
+        Log.d(TAG, "呈现召回 surface=$surface id=$id")
+        val req = ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true)
+        // 多通道：壳内卡 + 悬浮条 + 系统通知；后台再加全屏闹钟。
+        wakeUp(ctx)
+        runCatching { nudgeDelivery?.invoke(body) }
+        OverlayService.showBanner(ctx, req.title, req.body, null)
+        postNotification(ctx, req, silent = false, fullScreen = true)
+        if (surface == ReminderSurface.BACKGROUND || nudgeDelivery == null) {
+            launchAlarmActivity(ctx, req)
+        }
+        com.adhd.shell.sync.NudgeAck.ackAsync(ctx, id)
     }
 
     fun handle(ctx: Context, req: ReminderRequest) {
@@ -113,12 +144,17 @@ object ReminderEngine {
         }
     }
 
-    /** 专注或休息计时到点：拉回主界面弹出选择，不走普通强提醒。 */
+    /** 专注或休息计时到点：拉回主界面弹出选择。休息到点同时走灵动球提醒。 */
     fun fireSession(ctx: Context, kind: String) {
         val safe = if (kind == "rest") "rest" else "focus"
         if (safe == "focus") Prefs.setFocusUntil(ctx, 0L)
         val title = if (safe == "rest") "休息时间到了" else "专注时间到了"
         val body = if (safe == "rest") "可以再歇一会，或回到工作" else "可以再专注一会，或去休息"
+        if (safe == "rest") {
+            // 先清休息标记，球才能从「歇」切到红色「!」；后台拉不起页面时也要让人看见。
+            Prefs.setRestSessionActive(ctx, false)
+            OverlayService.showBanner(ctx, title, body, null, sessionKind = "rest")
+        }
         val launch = Intent(ctx, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(MainActivity.EXTRA_SESSION, safe)
@@ -148,10 +184,16 @@ object ReminderEngine {
 
     /** 专注结束后调用：把顺延的提醒补呈现。 */
     fun flushDeferred(ctx: Context) {
-        if (pending.isEmpty()) return
-        val pendingCopy = pending.toList()
-        pending.clear()
-        pendingCopy.forEach { strong(ctx, it) }
+        if (pending.isNotEmpty()) {
+            val pendingCopy = pending.toList()
+            pending.clear()
+            pendingCopy.forEach { strong(ctx, it) }
+        }
+        if (pendingNudges.isNotEmpty()) {
+            val nudges = pendingNudges.toList()
+            pendingNudges.clear()
+            nudges.forEach { handleNudge(ctx, "nudge-flush-${System.currentTimeMillis()}", it) }
+        }
     }
 
     private fun wakeUp(ctx: Context) {

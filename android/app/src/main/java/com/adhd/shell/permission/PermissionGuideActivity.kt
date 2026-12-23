@@ -16,6 +16,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.adhd.shell.MainActivity
 import com.adhd.shell.R
+import com.adhd.shell.overlay.OverlayService
+import com.adhd.shell.util.Prefs
 
 /** 权限引导：逐项申请悬浮窗/通知/精确闹钟/电池白名单/小米自启动。 */
 class PermissionGuideActivity : AppCompatActivity() {
@@ -31,7 +33,25 @@ class PermissionGuideActivity : AppCompatActivity() {
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:$packageName"),
                 ))
-            } else toast("悬浮窗权限已开启")
+            } else {
+                toast("悬浮窗权限已开启")
+                OverlayService.ensureRunning(this)
+            }
+        }
+
+        findViewById<Button>(R.id.btnOrb).setOnClickListener {
+            if (!OverlayService.canDraw(this)) {
+                toast(getString(R.string.orb_need_overlay))
+                startActivity(Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                ))
+                return@setOnClickListener
+            }
+            Prefs.setOrbEnabled(this, true)
+            OverlayService.ensureRunning(this)
+            refreshOrbButton()
+            toast("灵动球已显示")
         }
 
         findViewById<Button>(R.id.btnNotification).setOnClickListener {
@@ -80,6 +100,21 @@ class PermissionGuideActivity : AppCompatActivity() {
             })
             finish()
         }
+        refreshOrbButton()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (OverlayService.canDraw(this) && Prefs.orbEnabled(this)) {
+            OverlayService.ensureRunning(this)
+        }
+        refreshOrbButton()
+    }
+
+    private fun refreshOrbButton() {
+        val btn = findViewById<Button>(R.id.btnOrb) ?: return
+        val on = OverlayService.canDraw(this) && Prefs.orbEnabled(this)
+        btn.text = getString(if (on) R.string.permission_orb_on else R.string.permission_orb_off)
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

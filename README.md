@@ -25,7 +25,7 @@ adhd/
 │   ├── index.html
 │   ├── css/style.css
 │   └── js/{api,store,ws,timer,app,native}.js
-├── android/                     # Android 原生薄壳原型（悬浮窗 + 强提醒）
+├── android/                     # Android 原生薄壳原型（灵动球悬浮窗 + 强提醒）
 │   ├── app/src/main/java/com/adhd/shell/   # Kotlin：overlay/reminder/sync/bridge/permission
 │   └── README.md                # 编译与小米权限说明
 ├── docs/                        # 数据模型/状态机、MCP 工具、设计理念、HyperOS 适配方案
@@ -48,6 +48,7 @@ APP_ENV=dev uvicorn server.main:app --host 127.0.0.1 --port 8000
 ```
 
 - 健康检查：`/health`、`/ready`
+- **介绍页**：`http://127.0.0.1:8000/`
 - **H5 客户端**：`http://127.0.0.1:8000/app`
 - **接入页**（生成密钥 / MCP 配置 / 示例）：`http://127.0.0.1:8000/portal`（需登录）
 - API 文档：`http://127.0.0.1:8000/docs`
@@ -97,11 +98,31 @@ sudo ./scripts/install-server.sh
 
 ### 日常更新 / 启停
 
-```bash
-# 拉代码 + 装依赖 + 重启（可指定远程分支）
-./scripts/deploy-update.sh origin main
-# 或：./scripts/deploy-update.sh origin cursor/cloud-ready-f8c4
+云端机器若不能用 git，用 raw 覆盖文件（推荐）：
 
+```bash
+cd ~/adhd_helper
+B=cursor/rest-external-reminders-f8c4
+U=https://raw.githubusercontent.com/feiqiangs/adhd_helper/$B
+curl -fsSL -o scripts/curl-update.sh "$U/scripts/curl-update.sh"
+curl -fsSL -o scripts/start-server.sh "$U/scripts/start-server.sh"
+chmod +x scripts/curl-update.sh scripts/start-server.sh
+./scripts/curl-update.sh "$B" --restart \
+  app/index.html app/js/app.js \
+  server/services/nudge_service.py \
+  server/api/nudges.py \
+  server/mcp_server.py
+```
+
+每行会打印 `↓ 路径 ... ok`；重启有超时，不会一直无输出干等。若卡在 sudo，用 `ADHD_SOFT_RESTART=1 ./scripts/start-server.sh`，或手动 `sudo systemctl restart adhd-helper`。
+
+本机已有完整 git 仓库时，仍可用：
+
+```bash
+./scripts/deploy-update.sh origin main
+```
+
+```bash
 # 只重启
 ./scripts/start-server.sh
 

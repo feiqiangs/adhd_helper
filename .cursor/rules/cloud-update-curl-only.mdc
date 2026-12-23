@@ -1,0 +1,38 @@
+---
+description: Cloud ADHD server has no git; updates must use curl from GitHub raw
+alwaysApply: true
+---
+
+# 云端代码更新：只用 curl，不用 git
+
+云端 `~/adhd_helper` **不支持** `git clone` / `git fetch` / `git pull`。不要让用户跑 `./scripts/deploy-update.sh`（它依赖 git）。
+
+给用户更新命令时，优先给**一条可复制、带进度**的块，不要让人干等无输出的 `start-server.sh`。
+
+首选（先 curl 下脚本再跑，云端无 git）：
+
+```bash
+cd ~/adhd_helper
+curl -fsSL -o scripts/curl-update.sh \
+  https://raw.githubusercontent.com/feiqiangs/adhd_helper/<branch>/scripts/curl-update.sh
+curl -fsSL -o scripts/start-server.sh \
+  https://raw.githubusercontent.com/feiqiangs/adhd_helper/<branch>/scripts/start-server.sh
+chmod +x scripts/curl-update.sh scripts/start-server.sh
+./scripts/curl-update.sh <branch> --restart \
+  app/index.html app/js/app.js \
+  server/services/nudge_service.py   # 按当次改动列路径
+```
+
+若 `start-server.sh` 卡在 sudo，让用户改跑：
+
+```bash
+ADHD_SOFT_RESTART=1 ./scripts/start-server.sh
+# 或手动：sudo systemctl restart adhd-helper
+```
+
+手写 for 循环也可以（每文件 echo 进度）。禁止提 `git clone/fetch/pull` 和 `deploy-update.sh`。
+
+若 `raw.githubusercontent.com` SSL 超时（国内云常见），让用户：
+1. 先更新带镜像重试的 `scripts/curl-update.sh`（jsdelivr → gitmirror → ghproxy → raw）
+2. 或单文件：`curl -fsSL -o PATH "https://cdn.jsdelivr.net/gh/feiqiangs/adhd_helper@BRANCH/PATH"`
+3. 再 `./scripts/start-server.sh --soft`

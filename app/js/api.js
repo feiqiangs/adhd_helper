@@ -116,6 +116,8 @@
     // 提醒
     listReminders: (status) => request('GET', '/reminders', { params: { status } }),
     reportZone: (zone) => request('POST', '/presence', { body: { zone } }),
+    pendingNudge: () => request('GET', '/nudges/pending'),
+    ackNudge: (id) => request('POST', `/nudges/${id}/ack`),
     restLinks: () => request('GET', '/rest-links'),
     deleteRestLink: (id) => request('DELETE', `/rest-links/${id}`),
   };

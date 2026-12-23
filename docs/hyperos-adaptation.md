@@ -61,7 +61,7 @@
 
 | 能力 | HyperOS 系统策略 | 自用能否拿到 | 应对 |
 | --- | --- | --- | --- |
-| 前台服务 + `TYPE_APPLICATION_OVERLAY` 悬浮窗 | 可用，需授权 | ✅ 手动开「悬浮窗」即可 | 保留 `OverlayService` |
+| 前台服务 + `TYPE_APPLICATION_OVERLAY` 悬浮窗 | 可用，需授权 | ✅ 手动开「悬浮窗」即可 | `OverlayService` 常驻灵动球，提醒时再叠卡片 |
 | 通知栏 / 锁屏通知 | 可用，需授权 | ✅ 手动开「通知」 | `POST_NOTIFICATIONS` |
 | 后台发送本地通知(`1626`) | **默认拒绝**，白名单制 | ⚠️ 自用一般可在系统设置里手动给本应用开「后台本地通知」 | 真机验证开关是否存在 |
 | 后台弹出页面(`1625`) | **默认拒绝**，白名单制 | ⚠️ 自用一般可手动开「后台弹出界面」 | 真机验证；否则改通知全屏意图 |
@@ -169,7 +169,7 @@
 | `reminder/FullscreenAlarmActivity.kt` | 需真机验证 | 先试后台直接拉起；若被拦，改通知全屏意图（`USE_FULL_SCREEN_INTENT`） | **P0** |
 | ntfy 兜底客户端 | **新增** | APP 内集成 ntfy 订阅（或系统 ntfy App），进程被杀后经系统通知唤醒 | **P0** |
 | `reminder/AlarmReceiver.kt` | 保留并加固 | 校验 `USE_EXACT_ALARM`；forcestop 后重建闹钟 | P1 |
-| `overlay/OverlayService.kt` | 保留 | Android 15+ 后台启动时确保悬浮窗可见；保持 `SPECIAL_USE` | P1 |
+| `overlay/OverlayService.kt` | 保留并常驻 | 授权后常驻灵动球；Android 15+ 后台启动时确保悬浮窗可见；保持 `SPECIAL_USE` | P1 |
 | `sync/WsClient.kt` | 保留 | 主通道；进程被杀后靠 ntfy 唤醒 + 重连 | P1 |
 | `reminder/ReminderEngine.kt` / `QuietHours.kt` | 保留 | 静默期 + 疲劳退避照旧 | P1 |
 | MiPush 接入 | **当前不做** | 仅当 ntfy 送达不可靠时升级，见 4.3 / 5.2 | 按需 |

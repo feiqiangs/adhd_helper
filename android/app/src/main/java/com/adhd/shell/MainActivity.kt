@@ -31,6 +31,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.adhd.shell.bridge.WebAppInterface
+import com.adhd.shell.overlay.OverlayService
 import com.adhd.shell.permission.PermissionGuideActivity
 import com.adhd.shell.reminder.AlarmReceiver
 import com.adhd.shell.reminder.ReminderEngine
@@ -161,6 +162,9 @@ class MainActivity : AppCompatActivity() {
         configureWebView()
         ReminderEngine.setInAppDelivery { req ->
             runOnUiThread { deliverInAppReminder(req.body.ifBlank { req.title }) }
+        }
+        ReminderEngine.setNudgeDelivery { text ->
+            runOnUiThread { showShellNudge(text) }
         }
         startContent()
     }
@@ -411,6 +415,17 @@ class MainActivity : AppCompatActivity() {
         shellReminder.visibility = View.VISIBLE
     }
 
+    /** AI 召回：盖在当前页（含休息区外链）上；再歇一会留页，去电脑才回站内。 */
+    private fun showShellNudge(text: String) {
+        if (!::shellReminder.isInitialized) return
+        shellOverlayMode = "nudge"
+        shellReminderIco.text = "💻"
+        shellReminderBody.text = text.ifBlank { "回到电脑上看看" }
+        shellReminderDismiss.text = getString(R.string.shell_nudge_dismiss)
+        shellReminderGoto.text = getString(R.string.shell_nudge_goto)
+        shellReminder.visibility = View.VISIBLE
+    }
+
     /** 休息到点且仍在外链：盖在当前网页上，不切回 /app。 */
     private fun showShellRestDone() {
         if (!::shellReminder.isInitialized) return
@@ -425,9 +440,14 @@ class MainActivity : AppCompatActivity() {
     private fun onShellOverlayDismiss() {
         if (!::shellReminder.isInitialized) return
         shellReminder.visibility = View.GONE
-        if (shellOverlayMode == "session-rest") {
-            // 延迟休息：重开一段计时，网页不动。
-            extendRestOnExternal()
+        when (shellOverlayMode) {
+            "session-rest" -> {
+                // 延迟休息：重开一段计时，网页不动。
+                extendRestOnExternal()
+            }
+            "nudge" -> {
+                // 再歇一会：关掉弹层，继续留在当前网页。
+            }
         }
         shellOverlayMode = "reminder"
     }
@@ -457,6 +477,12 @@ class MainActivity : AppCompatActivity() {
             returnToApp("pomodoro")
             return
         }
+        if (mode == "nudge") {
+            Prefs.setRestReturnUrl(this, null)
+            Prefs.setRestHistoryHeld(this, false)
+            returnToApp("pomodoro")
+            return
+        }
         Prefs.setRestReturnUrl(this, null)
         Prefs.setRestHistoryHeld(this, false)
         returnToApp("todo")
@@ -481,6 +507,7 @@ class MainActivity : AppCompatActivity() {
             triggerAtMs = ends,
         )
         FocusSessionSync.flushAsync(this)
+        OverlayService.refreshState(this)
         Prefs.setSessionBridge(
             this,
             JSONObject()
@@ -694,6 +721,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (::webView.isInitialized) webView.onResume()
         if (Prefs.getToken(this) != null) WsClient.ensureConnected(this)
+        OverlayService.ensureRunning(this)
+        OverlayService.refreshState(this)
         FocusSessionSync.flushAsync(this)
         handleIntent(intent)
         takeSessionIntent(intent)
@@ -706,10 +735,9 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    /** 离开应用就断开原生长连接。回到前台时 onResume 会再连。 */
+    /** 进后台仍保持原生长连接，强制通知才能稳定送达。 */
     override fun onStop() {
         ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
-        WsClient.disconnect()
         super.onStop()
     }
 
@@ -720,6 +748,14 @@ class MainActivity : AppCompatActivity() {
             )
         }
         if (BuildConfig.DEBUG) {
+            if (i?.getBooleanExtra("demo_orb_banner", false) == true) {
+                i.removeExtra("demo_orb_banner")
+                OverlayService.showBanner(this, "回电脑看看", "灵动球提醒演示", null)
+            }
+            if (i?.getBooleanExtra("demo_rest_end", false) == true) {
+                i.removeExtra("demo_rest_end")
+                ReminderEngine.fireSession(this, "rest")
+            }
             val openUrl = i?.getStringExtra(EXTRA_OPEN_URL)?.takeIf { isExternalUrl(it) }
             if (openUrl != null) {
                 i.removeExtra(EXTRA_OPEN_URL)
@@ -737,6 +773,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
         ReminderEngine.setInAppDelivery(null)
+        ReminderEngine.setNudgeDelivery(null)
         WsClient.setEventListener { _, _ -> }
         super.onDestroy()
     }

@@ -1,12 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/overlayBubble"
-    android:layout_width="60dp"
-    android:layout_height="60dp"
-    android:background="@drawable/bg_overlay_bubble"
-    android:gravity="center"
-    android:text="专"
-    android:textColor="@color/white"
-    android:textSize="22sp"
-    android:textStyle="bold"
-    android:elevation="8dp" />
+    android:layout_width="80dp"
+    android:layout_height="80dp"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <View
+        android:id="@+id/orbGlow"
+        android:layout_width="68dp"
+        android:layout_height="68dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_orb_glow" />
+
+    <TextView
+        android:id="@+id/orbCore"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_overlay_bubble"
+        android:elevation="8dp"
+        android:gravity="center"
+        android:text="专"
+        android:textColor="@color/white"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+</FrameLayout>

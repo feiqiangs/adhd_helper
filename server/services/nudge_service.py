@@ -1,13 +1,15 @@
-"""休息区召回：AI 发一条消息，只在用户正打开休息区时弹给手机。
+"""强制通知：AI 发一条，立刻推到手机；客户端未展示前保持 pending 可补弹。
 
-其它页面不弹。若发送时人不在休息区，消息先挂起，进入休息区时再弹一次，过期作废。
+规则：待办 / 番茄 / 休息（含外链）/ 历史 / 里程碑都应弹；
+只有客户端「番茄专注计时中」顺延。离线或弹窗失败时，pending 最多 30 分钟，
+任意页 presence 或客户端主动拉取时可再补一次。
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
 from ..db import utcnow
-from ..realtime import publish
+from ..realtime import manager, publish
 
 NUDGE_TTL = timedelta(minutes=30)
 ZONES = {"todo", "pomodoro", "rest", "history", "milestone"}
@@ -48,16 +50,17 @@ class NudgeService:
             return None
         return {"id": row["id"], "content": row["content"]}
 
-    async def _deliver(self, uid: int, nudge: dict) -> dict:
-        now = utcnow()
+    def _mark_delivered(self, uid: int, nudge_id: int) -> None:
         with self.db.connection() as conn:
             conn.execute(
                 """UPDATE rest_nudges SET status = 'delivered', delivered_at = ?
-                   WHERE id = ? AND user_id = ?""",
-                (now, nudge["id"], uid),
+                   WHERE id = ? AND user_id = ? AND status = 'pending'""",
+                (utcnow(), nudge_id, uid),
             )
-        await publish(uid, "rest_nudge", nudge)
-        return nudge
+
+    async def ack(self, uid: int, nudge_id: int) -> dict:
+        self._mark_delivered(uid, nudge_id)
+        return {"ok": True, "id": nudge_id}
 
     async def set_zone(self, uid: int, zone: str) -> dict:
         if zone not in ZONES:
@@ -68,16 +71,18 @@ class NudgeService:
                    ON CONFLICT(user_id) DO UPDATE SET zone = excluded.zone, updated_at = excluded.updated_at""",
                 (uid, zone, utcnow()),
             )
-        nudge = None
-        if zone == "rest":
-            pending = self._latest_pending(uid)
-            if pending:
-                nudge = await self._deliver(uid, pending)
+        nudge = self._latest_pending(uid)
+        # 不在这里标 delivered：交给客户端展示后再 ack，避免「WS 推了但没弹」丢消息。
         return {"zone": zone, "nudge": nudge}
 
+    async def pending(self, uid: int) -> dict:
+        nudge = self._latest_pending(uid)
+        return {"nudge": nudge}
+
     async def send(self, uid: int, content: str) -> dict:
-        """AI 召回。人在休息区就立刻推；否则挂起，等进入休息区再弹。"""
+        """立刻 WS 推送，但保持 pending，直到客户端 ack 或过期。"""
         now = utcnow()
+        text = content.strip()
         with self.db.connection() as conn:
             conn.execute(
                 "UPDATE rest_nudges SET status = 'canceled' WHERE user_id = ? AND status = 'pending'",
@@ -86,13 +91,18 @@ class NudgeService:
             conn.execute(
                 """INSERT INTO rest_nudges(user_id, content, status, created_at)
                    VALUES (?, ?, 'pending', ?)""",
-                (uid, content.strip(), now),
+                (uid, text, now),
             )
             nid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        nudge = {"id": int(nid), "content": content.strip()}
+        nudge = {"id": int(nid), "content": text}
         zone = self._zone(uid)
-        delivered = False
-        if zone == "rest":
-            await self._deliver(uid, nudge)
-            delivered = True
-        return {"ok": True, "id": nudge["id"], "delivered": delivered, "zone": zone or "unknown"}
+        online = manager.online_count(uid)
+        if online > 0:
+            await publish(uid, "rest_nudge", nudge)
+        return {
+            "ok": True,
+            "id": nudge["id"],
+            "delivered": online > 0,  # 已推到在线连接；真正展示看客户端 ack
+            "zone": zone or "unknown",
+            "online": online,
+        }

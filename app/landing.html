@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#6d5efc">
+  <title>专注一下 · 任务与注意力管理</title>
+  <style>
+    :root {
+      --bg: #f7f7fb;
+      --surface: #ffffff;
+      --ink: #1f2333;
+      --ink-soft: #6b7080;
+      --line: #ececf3;
+      --brand: #6d5efc;
+      --brand-soft: #efedff;
+      --shadow: 0 4px 20px rgba(31, 35, 51, .06);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(160deg, #efedff 0%, var(--bg) 42%);
+      color: var(--ink);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      width: min(720px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 40px 0 56px;
+    }
+    .hero {
+      background: var(--surface);
+      border-radius: 24px;
+      padding: 32px 28px;
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+    .logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 20px;
+      display: block;
+      margin: 0 auto 16px;
+      box-shadow: 0 6px 16px rgba(31, 27, 78, .18);
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    .lead { margin: 0; color: var(--ink-soft); font-size: 16px; }
+    section {
+      background: var(--surface);
+      border-radius: 20px;
+      padding: 22px 24px;
+      margin-top: 16px;
+      box-shadow: var(--shadow);
+    }
+    h2 { margin: 0 0 10px; font-size: 18px; }
+    p { margin: 0 0 10px; }
+    p:last-child { margin-bottom: 0; }
+    ul { margin: 0; padding-left: 1.2em; }
+    li { margin: 6px 0; }
+    .muted { color: var(--ink-soft); }
+    a { color: var(--brand); }
+    .mail {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--brand-soft);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .actions { margin-top: 20px; text-align: center; }
+    .btn {
+      display: inline-block;
+      padding: 12px 20px;
+      border-radius: 12px;
+      background: var(--brand);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="hero">
+      <img class="logo" src="/static/img/logo.png" alt="专注一下">
+      <h1>专注一下</h1>
+      <p class="lead">Attention Is All You Need</p>
+    </div>
+
+    <section>
+      <h2>我们的目标</h2>
+      <p>目标是借助AI做注意力管理。</p>
+      <p>「专注一下」帮助容易分心、事情一多就无从下手的人，把任务落到每天能执行的节奏里。</p>
+      <ul>
+        <li>提供专注skill，借助 <a href="https://www.workbuddy.ai/" target="_blank" rel="noopener noreferrer">workbuddy</a>、<a href="https://www.doubao.com/work" target="_blank" rel="noopener noreferrer">豆包工作</a>等 AI agent 把大事拆成小步骤，写进待办。</li>
+        <li>手机上查看任务、打卡，并用番茄钟开始一段专注时间。</li>
+        <li>手机上提供休息和待办提醒，到点都会提醒你回来；需要时还可以强制把你注意力拉回。</li>
+        <li>手机上有常驻灵动球，打开其它应用时也能看见。</li>
+      </ul>
+    </section>
+
+    <section>
+      <p>服务端和APP源码开源地址：<a href="https://github.com/feiqiangs/adhd_helper" target="_blank" rel="noopener noreferrer">github.com/feiqiangs/adhd_helper</a></p>
+      <p class="muted">欢迎共同开发</p>
+    </section>
+
+    <section>
+      <h2>注册机制</h2>
+      <p>本服务采用<strong>邀请制</strong>，不开放自行注册。账号由管理员开通后，才能登录使用。</p>
+      <p class="muted">如果你需要账号，请发邮件说明用途，由管理员审核后开通。</p>
+    </section>
+
+    <section>
+      <h2>管理员联系方式</h2>
+      <p>开通账号、使用问题，请联系：</p>
+      <p><a class="mail" href="mailto:feiqiangs@163.com">feiqiangs@163.com</a></p>
+    </section>
+
+    <div class="actions">
+      <a class="btn" href="/app">已有账号，去登录</a>
+    </div>
+  </main>
+</body>
+</html>

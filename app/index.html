@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#6d5efc">
   <title>专注一下 · ADHD 任务与注意力管理</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=16">
+  <link rel="stylesheet" href="/static/css/style.css?v=17">
 </head>
 <body>
   <!-- 登录视图 -->
@@ -15,7 +15,7 @@
         <img src="/static/img/logo.png" alt="">
       </div>
       <h1>专注一下</h1>
-      <p class="login-sub">把大事拆小，一次只做一件事</p>
+      <p class="login-sub">Attention Is All You Need</p>
       <form id="login-form">
         <input id="login-user" type="text" placeholder="用户名" autocomplete="username" required>
         <input id="login-pass" type="password" placeholder="密码" autocomplete="current-password" required>
@@ -99,10 +99,10 @@
         <div class="rest-wrap" id="rest-wrap">
           <div class="rest-head">
             <h2>休息区</h2>
-            <p id="rest-status">累了就歇一会；点开链接会按默认时长自动计时</p>
+            <p id="rest-status">累了就歇一会；点开始休息，或点开链接都会按默认时长计时</p>
           </div>
           <div class="rest-timer" id="rest-timer">默认 5 分钟</div>
-          <p class="rest-default-hint" id="rest-default-hint">先选默认时长，点开下面链接就会自动开始计时</p>
+          <p class="rest-default-hint" id="rest-default-hint">先选默认时长，再点开始休息；点开下面链接也会自动计时</p>
           <div class="dur-row" id="rest-durs">
             <button type="button" class="dur-chip" data-min="1">1分钟</button>
             <button type="button" class="dur-chip on" data-min="5">5分钟</button>
@@ -112,6 +112,7 @@
             <input id="rest-custom" type="number" inputmode="numeric" min="1" max="180" placeholder="自定义分钟">
             <button type="button" class="dur-go" id="rest-custom-go">设为默认</button>
           </div>
+          <button type="button" class="btn-primary rest-start" id="rest-start">开始休息</button>
           <button type="button" class="btn-ghost session-stop hidden" id="rest-stop">停止</button>
           <div class="rest-inbox hidden" id="rest-inbox">
             <div class="rest-site-title">收到的链接</div>
@@ -214,10 +215,10 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="/static/js/native.js?v=5"></script>
-  <script src="/static/js/api.js?v=10"></script>
+  <script src="/static/js/api.js?v=11"></script>
   <script src="/static/js/store.js?v=4"></script>
   <script src="/static/js/ws.js?v=5"></script>
   <script src="/static/js/timer.js"></script>
-  <script src="/static/js/app.js?v=21"></script>
+  <script src="/static/js/app.js?v=26"></script>
 </body>
 </html>

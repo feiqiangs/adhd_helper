@@ -32,7 +32,8 @@ server = MCPServer(
         " rejected 并附一句温和安慰鼓励的话。你改任务状态时务必在 reason 里附理由，"
         "服务端会同步到用户手机展示。静默期（21:00后/10:00前/12:00-14:00）不要创建提醒。"
         "要把一篇网页发给用户在手机休息区点开，用 send_rest_link；"
-        "叫人从休息回到电脑前，用 nudge_while_resting。"
+        "需要强制弹窗叫人回电脑前用 force_notify（待办/番茄/休息/历史/里程碑都会弹，"
+        "只有番茄专注计时中才顺延）。"
     ),
     version="0.1.0",
 )
@@ -260,16 +261,17 @@ def list_reminders(status: str | None = None) -> str:
 
 
 @server.tool(
-    name="nudge_while_resting",
+    name="force_notify",
     description=(
-        "用户正在手机休息区时，发一条消息把注意力拉回工作电脑。"
+        "强制通知：立刻在手机弹窗，把注意力拉回工作电脑。"
         "什么时候用：你在工作电脑上做完一件事（例如编码任务完成），需要用户回到电脑前继续。"
-        "只在休息区弹出，待办/番茄/历史/里程碑都不会打断。"
-        "若用户此刻不在休息区，消息会挂起，最多保留 30 分钟，等他打开休息区再弹一次。"
+        "待办、番茄页、休息区（含外链网页）、历史、里程碑都会立刻弹窗；"
+        "只有「番茄专注计时正在进行」时才会顺延，结束后再弹。"
+        "若手机当时完全离线，消息会挂起最多 30 分钟，等 APP 任意页重新上线再补弹一次。"
         "content 写给人看的一句话，温和、具体，说明电脑上发生了什么、要他回去做什么。"
     ),
 )
-def nudge_while_resting(content: str) -> str:
+def force_notify(content: str) -> str:
     return json.dumps(_request("POST", "/nudges", json={"content": content}), ensure_ascii=False)
 
 
@@ -281,7 +283,7 @@ def nudge_while_resting(content: str) -> str:
         "用户打开休息区就能看到这句话，点一下就在手机里打开这个网页。"
         "消息会留在休息区，直到用户自己删掉。它不会打断待办或番茄。"
         "content 写一句简短说明（这个链接是什么），url 必须是 http 或 https 网页地址。"
-        "不要用它把人从休息里叫回电脑；叫人回去用 nudge_while_resting。"
+        "不要用它把人从休息里叫回电脑；叫人回去用 force_notify。"
     ),
 )
 def send_rest_link(content: str, url: str) -> str:

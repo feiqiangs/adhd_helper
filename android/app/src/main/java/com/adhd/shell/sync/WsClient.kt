@@ -115,7 +115,7 @@ object WsClient {
             onEvent?.invoke(event, payload)
             when (event) {
                 "reminder" -> {
-                    // 站内 todo/app 页前台时 H5 WS 已弹页面内卡片；再走原生会叠 FullscreenAlarm。
+                    // 站内页由 H5 自己弹；外链/后台走原生，避免叠两层。
                     if (ReminderEngine.shouldDeferToInAppUi()) {
                         Log.d(TAG, "in-app UI active, skip native reminder for ${payload.optString("id")}")
                     } else {
@@ -131,6 +131,13 @@ object WsClient {
                             ),
                         )
                     }
+                }
+                "rest_nudge" -> {
+                    // 强制通知一律走原生壳弹窗（专注中顺延）。不把站内交给 H5 WS，
+                    // 避免「原生在线算 delivered、H5 没连上 → 用户看不到」的空窗。
+                    val text = payload.optString("content", "").ifBlank { "回到电脑上看看" }
+                    val id = payload.optString("id", "nudge-${System.currentTimeMillis()}")
+                    ReminderEngine.handleNudge(ctx, id, text)
                 }
                 "task_updated", "task_deleted" -> {
                     // H5 有自己的 WS 与同步；原生层只需在收到时确保悬浮服务在
