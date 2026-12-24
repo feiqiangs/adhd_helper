@@ -93,6 +93,14 @@
         return typeof raw === 'string' ? raw : '';
       } catch (e) { return ''; }
     },
+    dismissedReminderIds: function () {
+      if (!native || typeof native.dismissedReminderIds !== 'function') return '';
+      try {
+        var raw = native.dismissedReminderIds();
+        return typeof raw === 'string' ? raw : '';
+      } catch (e) { return ''; }
+    },
+    dismissReminder: function (id) { return call('dismissReminder', String(id || '')); },
   };
 
   global.NativeBridge = NativeBridge;

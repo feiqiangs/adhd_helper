@@ -115,6 +115,7 @@
     patchSettings: (patch) => request('PATCH', '/settings', { body: patch }),
     // 提醒
     listReminders: (status) => request('GET', '/reminders', { params: { status } }),
+    dismissReminder: (id) => request('PATCH', `/reminders/${id}`, { params: { status: 'dismissed' } }),
     reportZone: (zone) => request('POST', '/presence', { body: { zone } }),
     pendingNudge: () => request('GET', '/nudges/pending'),
     ackNudge: (id) => request('POST', `/nudges/${id}/ack`),

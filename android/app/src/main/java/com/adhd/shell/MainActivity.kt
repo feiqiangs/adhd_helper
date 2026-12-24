@@ -83,6 +83,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shellReminderGoto: Button
     /** reminder = 普通待办提醒；session-rest = 休息到点（外链上不切页）。 */
     private var shellOverlayMode: String = "reminder"
+    private var shellReminderId: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,10 +162,13 @@ class MainActivity : AppCompatActivity() {
         })
         configureWebView()
         ReminderEngine.setInAppDelivery { req ->
-            runOnUiThread { deliverInAppReminder(req.body.ifBlank { req.title }) }
+            runOnUiThread { deliverInAppReminder(req) }
         }
         ReminderEngine.setNudgeDelivery { text ->
             runOnUiThread { showShellNudge(text) }
+        }
+        ReminderEngine.setReminderPresentedListener { id ->
+            runOnUiThread { hideH5Reminder(id) }
         }
         startContent()
     }
@@ -390,29 +394,48 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun deliverInAppReminder(text: String) {
+    private fun deliverInAppReminder(req: com.adhd.shell.reminder.ReminderRequest) {
         if (!::webView.isInitialized) return
-        val msg = text.ifBlank { "该看看待办啦" }
+        val msg = req.body.ifBlank { req.title }.ifBlank { "该看看待办啦" }
         // 外链页：盖在网页上弹壳内卡，不整页切到待办；忽略后继续看网页。
         if (isExternalPage()) {
-            showShellReminder(msg)
+            showShellReminder(req.id, msg)
             return
         }
         val payload = JSONObject.quote(msg)
+        val idArg = JSONObject.quote(req.id)
         webView.evaluateJavascript(
-            "if(window.__adhdShowReminder) window.__adhdShowReminder($payload)",
+            "if(window.__adhdShowReminder) window.__adhdShowReminder($payload, $idArg)",
             null,
         )
     }
 
-    private fun showShellReminder(text: String) {
+    private fun hideH5Reminder(id: String) {
+        if (!::webView.isInitialized) return
+        val idArg = JSONObject.quote(id)
+        webView.evaluateJavascript(
+            "if(window.__adhdNativeReminderHandled) window.__adhdNativeReminderHandled($idArg)",
+            null,
+        )
+    }
+
+    private fun showShellReminder(id: String, text: String) {
         if (!::shellReminder.isInitialized) return
         shellOverlayMode = "reminder"
+        shellReminderId = id
+        Prefs.setActiveReminderId(this, id)
         shellReminderIco.text = "⏰"
         shellReminderBody.text = text
         shellReminderDismiss.text = getString(R.string.shell_reminder_dismiss)
         shellReminderGoto.text = getString(R.string.shell_reminder_goto)
         shellReminder.visibility = View.VISIBLE
+    }
+
+    private fun acknowledgeReminderFromShell() {
+        val id = shellReminderId.ifBlank { Prefs.activeReminderId(this) }
+        if (id.isNotBlank()) ReminderEngine.dismissReminder(this, id)
+        shellReminderId = ""
+        hideH5Reminder(id)
     }
 
     private fun acknowledgeNudgeFromShell() {
@@ -460,6 +483,7 @@ class MainActivity : AppCompatActivity() {
                 // 用户确认后立刻 ack，同一条强制通知不再补弹。
                 acknowledgeNudgeFromShell()
             }
+            "reminder" -> acknowledgeReminderFromShell()
         }
         shellOverlayMode = "reminder"
     }
@@ -496,6 +520,7 @@ class MainActivity : AppCompatActivity() {
             returnToApp("pomodoro")
             return
         }
+        if (mode == "reminder") acknowledgeReminderFromShell()
         Prefs.setRestReturnUrl(this, null)
         Prefs.setRestHistoryHeld(this, false)
         returnToApp("todo")
@@ -790,6 +815,7 @@ class MainActivity : AppCompatActivity() {
         ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
         ReminderEngine.setInAppDelivery(null)
         ReminderEngine.setNudgeDelivery(null)
+        ReminderEngine.setReminderPresentedListener(null)
         WsClient.setEventListener { _, _ -> }
         super.onDestroy()
     }

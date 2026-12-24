@@ -62,6 +62,14 @@ class WebAppInterface(private val activity: MainActivity) {
     fun dismissedNudgeIds(): String = Prefs.dismissedNudgeIds(ctx)
 
     @JavascriptInterface
+    fun dismissedReminderIds(): String = Prefs.dismissedReminderIds(ctx)
+
+    @JavascriptInterface
+    fun dismissReminder(id: String) {
+        ReminderEngine.dismissReminder(ctx, id)
+    }
+
+    @JavascriptInterface
     fun startFocus(minutes: Int) {
         val until = System.currentTimeMillis() + minutes * 60_000L
         Prefs.setFocusUntil(ctx, until)
