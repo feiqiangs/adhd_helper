@@ -59,8 +59,15 @@ class NudgeService:
             )
 
     async def ack(self, uid: int, nudge_id: int) -> dict:
+        """幂等确认：点过一次后 pending/presence 都不再返回这条。"""
         self._mark_delivered(uid, nudge_id)
-        return {"ok": True, "id": nudge_id}
+        with self.db.connection() as conn:
+            row = conn.execute(
+                "SELECT status FROM rest_nudges WHERE id = ? AND user_id = ?",
+                (nudge_id, uid),
+            ).fetchone()
+        status = row["status"] if row else "missing"
+        return {"ok": True, "id": nudge_id, "status": status}
 
     async def set_zone(self, uid: int, zone: str) -> dict:
         if zone not in ZONES:

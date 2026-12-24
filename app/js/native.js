@@ -86,6 +86,13 @@
       } catch (e) { return null; }
     },
     saveRestSites: function (json) { return call('saveRestSites', json); },
+    dismissedNudgeIds: function () {
+      if (!native || typeof native.dismissedNudgeIds !== 'function') return '';
+      try {
+        var raw = native.dismissedNudgeIds();
+        return typeof raw === 'string' ? raw : '';
+      } catch (e) { return ''; }
+    },
   };
 
   global.NativeBridge = NativeBridge;

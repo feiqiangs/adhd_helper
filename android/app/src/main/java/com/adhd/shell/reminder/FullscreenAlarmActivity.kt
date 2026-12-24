@@ -71,7 +71,10 @@ class FullscreenAlarmActivity : AppCompatActivity() {
         acquireWakeLock()
         startRinging()
 
-        findViewById<Button>(R.id.btnGoto).setOnClickListener { gotoHomeAndTodo() }
+        findViewById<Button>(R.id.btnGoto).setOnClickListener {
+            ackNudgeIfNeeded()
+            gotoHomeAndTodo()
+        }
         findViewById<Button>(R.id.btnSnooze).setOnClickListener {
             stopRinging()
             AlarmReceiver.schedule(this, alarmId, title, body, taskId, delayMinutes = 10)
@@ -79,6 +82,7 @@ class FullscreenAlarmActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnDismiss).setOnClickListener {
             stopRinging()
+            ackNudgeIfNeeded()
             finish()
         }
     }
@@ -125,6 +129,12 @@ class FullscreenAlarmActivity : AppCompatActivity() {
             ringtone?.takeIf { it.isPlaying }?.stop()
             (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
         } catch (_: Exception) {}
+    }
+
+    private fun ackNudgeIfNeeded() {
+        if (alarmId.toIntOrNull()?.let { it > 0 } == true) {
+            ReminderEngine.dismissNudge(this)
+        }
     }
 
     private fun gotoHomeAndTodo() {

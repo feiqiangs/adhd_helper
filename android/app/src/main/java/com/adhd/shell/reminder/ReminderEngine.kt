@@ -54,7 +54,9 @@ object ReminderEngine {
     @Volatile private var surface: ReminderSurface = ReminderSurface.BACKGROUND
     @Volatile private var inAppDelivery: ((ReminderRequest) -> Unit)? = null
     @Volatile private var nudgeDelivery: ((String) -> Unit)? = null
-    private val pendingNudges = mutableListOf<String>()
+    private data class PendingNudge(val id: String, val body: String)
+    private val pendingNudges = mutableListOf<PendingNudge>()
+    @Volatile private var showingNudgeId: String = ""
 
     /** 站内页可自己弹提醒时，原生 WS 应跳过 ReminderEngine，避免与 H5 弹窗叠两次。 */
     fun shouldDeferToInAppUi(): Boolean = surface == ReminderSurface.IN_APP
@@ -84,15 +86,27 @@ object ReminderEngine {
      */
     fun handleNudge(ctx: Context, id: String, text: String) {
         val body = text.ifBlank { "回到电脑上看看" }
+        if (Prefs.isNudgeDismissed(ctx, id)) {
+            Log.d(TAG, "召回已确认，不再呈现: $id")
+            com.adhd.shell.sync.NudgeAck.ackAsync(ctx, id)
+            return
+        }
         if (Prefs.inFocus(ctx)) {
             Log.d(TAG, "专注期，顺延召回: $id")
-            pendingNudges.add(body)
+            if (pendingNudges.none { it.id == id }) pendingNudges.add(PendingNudge(id, body))
             OverlayService.showDeferred(ctx)
             return
         }
+        if (id.isNotBlank() && id == showingNudgeId) {
+            Log.d(TAG, "同一条召回已在呈现，跳过重复弹窗: $id")
+            return
+        }
         Log.d(TAG, "呈现召回 surface=$surface id=$id")
+        showingNudgeId = id
+        Prefs.setActiveNudgeId(ctx, id)
         val req = ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true)
         // 多通道：壳内卡 + 悬浮条 + 系统通知；后台再加全屏闹钟。
+        // 服务端保持 pending，直到用户点掉后再 ack，避免「弹了但没看到」丢消息。
         wakeUp(ctx)
         runCatching { nudgeDelivery?.invoke(body) }
         OverlayService.showBanner(ctx, req.title, req.body, null)
@@ -100,7 +114,16 @@ object ReminderEngine {
         if (surface == ReminderSurface.BACKGROUND || nudgeDelivery == null) {
             launchAlarmActivity(ctx, req)
         }
+        // 展示后先尝试 ack；失败则保持 pending，用户点掉时再补一次。
         com.adhd.shell.sync.NudgeAck.ackAsync(ctx, id)
+    }
+
+    fun dismissNudge(ctx: Context) {
+        val id = showingNudgeId.ifBlank { Prefs.activeNudgeId(ctx) }
+        showingNudgeId = ""
+        if (id.isNotBlank()) {
+            com.adhd.shell.sync.NudgeAck.dismissAndAck(ctx, id)
+        }
     }
 
     fun handle(ctx: Context, req: ReminderRequest) {
@@ -192,7 +215,7 @@ object ReminderEngine {
         if (pendingNudges.isNotEmpty()) {
             val nudges = pendingNudges.toList()
             pendingNudges.clear()
-            nudges.forEach { handleNudge(ctx, "nudge-flush-${System.currentTimeMillis()}", it) }
+            nudges.forEach { handleNudge(ctx, it.id, it.body) }
         }
     }
 

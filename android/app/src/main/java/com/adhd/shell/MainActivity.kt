@@ -415,6 +415,17 @@ class MainActivity : AppCompatActivity() {
         shellReminder.visibility = View.VISIBLE
     }
 
+    private fun acknowledgeNudgeFromShell() {
+        val id = Prefs.activeNudgeId(this)
+        ReminderEngine.dismissNudge(this)
+        if (id.isNotBlank() && ::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "if(window.__adhdAckNudge) window.__adhdAckNudge(${JSONObject.quote(id)})",
+                null,
+            )
+        }
+    }
+
     /** AI 召回：盖在当前页（含休息区外链）上；再歇一会留页，去电脑才回站内。 */
     private fun showShellNudge(text: String) {
         if (!::shellReminder.isInitialized) return
@@ -446,7 +457,8 @@ class MainActivity : AppCompatActivity() {
                 extendRestOnExternal()
             }
             "nudge" -> {
-                // 再歇一会：关掉弹层，继续留在当前网页。
+                // 用户确认后立刻 ack，同一条强制通知不再补弹。
+                acknowledgeNudgeFromShell()
             }
         }
         shellOverlayMode = "reminder"
@@ -478,6 +490,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (mode == "nudge") {
+            acknowledgeNudgeFromShell()
             Prefs.setRestReturnUrl(this, null)
             Prefs.setRestHistoryHeld(this, false)
             returnToApp("pomodoro")
@@ -720,7 +733,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::webView.isInitialized) webView.onResume()
-        if (Prefs.getToken(this) != null) WsClient.ensureConnected(this)
+        if (Prefs.getToken(this) != null) {
+            WsClient.ensureConnected(this)
+            com.adhd.shell.sync.NudgeAck.syncPendingAsync(this)
+        }
         OverlayService.ensureRunning(this)
         OverlayService.refreshState(this)
         FocusSessionSync.flushAsync(this)

@@ -17,6 +17,7 @@
     selectedTag: '',
     page: 'todo',
     shownNudgeId: 0,
+    ackedNudgeIds: {},
     restSites: null,
     restLinks: [],
     focusMin: 25,
@@ -77,6 +78,7 @@
   function enterApp() {
     $('#login-view').classList.add('hidden');
     $('#app-view').classList.remove('hidden');
+    loadAckedNudges();
     loadSettings().then(() => {
       resumeActiveSession();
       refreshAll();
@@ -828,16 +830,68 @@
     showReminder(text || '该看看待办啦');
   };
 
+  const ACKED_NUDGE_KEY = 'adhd_acked_nudge_ids';
+
+  function loadAckedNudges() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(ACKED_NUDGE_KEY) || '[]');
+      state.ackedNudgeIds = {};
+      (Array.isArray(raw) ? raw : []).forEach((id) => {
+        const n = Number(id);
+        if (n > 0) state.ackedNudgeIds[n] = true;
+      });
+    } catch {
+      state.ackedNudgeIds = {};
+    }
+    String(NativeBridge.dismissedNudgeIds() || '').split(',').forEach((id) => {
+      const n = Number(id);
+      if (n > 0) state.ackedNudgeIds[n] = true;
+    });
+  }
+
+  function rememberAckedNudge(id) {
+    const n = Number(id);
+    if (!(n > 0)) return;
+    state.ackedNudgeIds[n] = true;
+    const ids = Object.keys(state.ackedNudgeIds).map(Number).filter((x) => x > 0).slice(-20);
+    try { localStorage.setItem(ACKED_NUDGE_KEY, JSON.stringify(ids)); } catch {}
+  }
+
+  function ackNudgeNow(id) {
+    const n = Number(id);
+    if (!(n > 0)) return;
+    rememberAckedNudge(n);
+    API.ackNudge(n).catch(() => {});
+  }
+
+  function dismissCurrentNudge() {
+    const popup = $('#reminder-popup');
+    if (popup && popup.dataset.mode === 'nudge' && state.shownNudgeId) {
+      ackNudgeNow(state.shownNudgeId);
+    }
+  }
+
+  global.__adhdAckNudge = function (id) {
+    ackNudgeNow(id);
+    const popup = $('#reminder-popup');
+    if (popup && popup.dataset.mode === 'nudge') popup.classList.add('hidden');
+  };
+
   function showRestNudge(payload) {
     // 站内任意页都弹；外链由原生壳弹。番茄专注计时中不弹（原生 Prefs 会顺延）。
     const text = payload && payload.content ? payload.content : '';
     if (!text) return;
+    const nid = Number(payload.id) || 0;
+    if (nid && state.ackedNudgeIds[nid]) {
+      API.ackNudge(nid).catch(() => {});
+      return;
+    }
     const focusOn = state.activeSession
       && state.activeSession.kind === 'focus'
       && Number(state.activeSession.endsAt) > Date.now();
     if (focusOn) return;
-    if (payload.id && payload.id === state.shownNudgeId) return;
-    state.shownNudgeId = payload.id || 0;
+    if (nid && nid === Number(state.shownNudgeId)) return;
+    state.shownNudgeId = nid || 0;
     const ico = document.querySelector('.reminder-ico');
     if (ico) ico.textContent = '💻';
     $('#reminder-dismiss').textContent = '再歇一会';
@@ -845,9 +899,7 @@
     $('#reminder-popup').dataset.mode = 'nudge';
     $('#reminder-content').textContent = text;
     $('#reminder-popup').classList.remove('hidden');
-    if (payload.id) {
-      API.ackNudge(payload.id).catch(() => {});
-    }
+    if (nid) API.ackNudge(nid).catch(() => {});
   }
 
   async function reportZone(zone) {
@@ -1315,6 +1367,7 @@
     // 提醒弹窗
     $('#reminder-dismiss').addEventListener('click', () => {
       const mode = $('#reminder-popup').dataset.mode;
+      dismissCurrentNudge();
       $('#reminder-popup').classList.add('hidden');
       // 延迟休息/专注：只重开计时，不切页面（外链上由壳内弹窗处理）。
       if (mode === 'session-rest') {
@@ -1324,6 +1377,7 @@
     });
     $('#reminder-goto').addEventListener('click', () => {
       const mode = $('#reminder-popup').dataset.mode;
+      dismissCurrentNudge();
       $('#reminder-popup').classList.add('hidden');
       if (mode === 'nudge') return;
       if (mode === 'session-rest') {

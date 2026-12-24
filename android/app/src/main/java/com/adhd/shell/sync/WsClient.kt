@@ -136,7 +136,9 @@ object WsClient {
                     // 强制通知一律走原生壳弹窗（专注中顺延）。不把站内交给 H5 WS，
                     // 避免「原生在线算 delivered、H5 没连上 → 用户看不到」的空窗。
                     val text = payload.optString("content", "").ifBlank { "回到电脑上看看" }
-                    val id = payload.optString("id", "nudge-${System.currentTimeMillis()}")
+                    val numericId = payload.optInt("id", 0)
+                    val id = if (numericId > 0) numericId.toString()
+                    else payload.optString("id", "nudge-${System.currentTimeMillis()}")
                     ReminderEngine.handleNudge(ctx, id, text)
                 }
                 "task_updated", "task_deleted" -> {
