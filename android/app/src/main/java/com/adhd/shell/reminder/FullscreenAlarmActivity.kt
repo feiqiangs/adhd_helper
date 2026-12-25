@@ -29,12 +29,16 @@ class FullscreenAlarmActivity : AppCompatActivity() {
         const val EXTRA_BODY = "body"
         const val EXTRA_ID = "id"
         const val EXTRA_TASK_ID = "task_id"
+        const val EXTRA_KIND = "kind"
+        const val KIND_REMINDER = "reminder"
+        const val KIND_NUDGE = "nudge"
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var ringtone: Ringtone? = null
     private var ringing = false
     private var alarmId: String = ""
+    private var alarmKind: String = KIND_REMINDER
     private var taskId: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,6 +46,7 @@ class FullscreenAlarmActivity : AppCompatActivity() {
         setContentView(R.layout.activity_fullscreen_alarm)
 
         alarmId = intent.getStringExtra(EXTRA_ID) ?: "alarm"
+        alarmKind = intent.getStringExtra(EXTRA_KIND) ?: KIND_REMINDER
         taskId = intent.getIntExtra(EXTRA_TASK_ID, -1).takeIf { it > 0 }
         val title = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.alarm_title)
         val body = intent.getStringExtra(EXTRA_BODY) ?: ""
@@ -71,7 +76,10 @@ class FullscreenAlarmActivity : AppCompatActivity() {
         acquireWakeLock()
         startRinging()
 
-        findViewById<Button>(R.id.btnGoto).setOnClickListener { gotoHomeAndTodo() }
+        findViewById<Button>(R.id.btnGoto).setOnClickListener {
+            acknowledgeAlarm()
+            gotoHomeAndTodo()
+        }
         findViewById<Button>(R.id.btnSnooze).setOnClickListener {
             stopRinging()
             AlarmReceiver.schedule(this, alarmId, title, body, taskId, delayMinutes = 10)
@@ -79,6 +87,7 @@ class FullscreenAlarmActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnDismiss).setOnClickListener {
             stopRinging()
+            acknowledgeAlarm()
             finish()
         }
     }
@@ -125,6 +134,14 @@ class FullscreenAlarmActivity : AppCompatActivity() {
             ringtone?.takeIf { it.isPlaying }?.stop()
             (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
         } catch (_: Exception) {}
+    }
+
+    private fun acknowledgeAlarm() {
+        if (alarmKind == KIND_NUDGE) {
+            ReminderEngine.dismissNudge(this)
+            return
+        }
+        ReminderEngine.dismissReminder(this, alarmId)
     }
 
     private fun gotoHomeAndTodo() {

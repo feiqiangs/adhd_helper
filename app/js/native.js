@@ -86,6 +86,21 @@
       } catch (e) { return null; }
     },
     saveRestSites: function (json) { return call('saveRestSites', json); },
+    dismissedNudgeIds: function () {
+      if (!native || typeof native.dismissedNudgeIds !== 'function') return '';
+      try {
+        var raw = native.dismissedNudgeIds();
+        return typeof raw === 'string' ? raw : '';
+      } catch (e) { return ''; }
+    },
+    dismissedReminderIds: function () {
+      if (!native || typeof native.dismissedReminderIds !== 'function') return '';
+      try {
+        var raw = native.dismissedReminderIds();
+        return typeof raw === 'string' ? raw : '';
+      } catch (e) { return ''; }
+    },
+    dismissReminder: function (id) { return call('dismissReminder', String(id || '')); },
   };
 
   global.NativeBridge = NativeBridge;

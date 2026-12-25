@@ -82,6 +82,10 @@ class AlarmReceiver : BroadcastReceiver() {
             ReminderEngine.fireSession(ctx, id.removePrefix("session:"))
             return
         }
+        if (com.adhd.shell.util.Prefs.isReminderDismissed(ctx, id)) {
+            Log.d("AlarmReceiver", "skip dismissed reminder: $id")
+            return
+        }
 
         ReminderEngine.handle(
             ctx,

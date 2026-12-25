@@ -70,7 +70,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var externalNav: LinearLayout
     private val savedPageUrls = mutableSetOf<String>()
     private lateinit var serverSetup: View
-    private lateinit var serverInput: EditText
+    private lateinit var serverHost: EditText
+    private lateinit var serverPort: EditText
     private lateinit var serverError: TextView
     private lateinit var serverConnect: Button
     private var clearHistoryOnAppReturn = false
@@ -83,6 +84,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shellReminderGoto: Button
     /** reminder = 普通待办提醒；session-rest = 休息到点（外链上不切页）。 */
     private var shellOverlayMode: String = "reminder"
+    private var shellReminderId: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,10 +101,15 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.external_back).setOnClickListener { returnToApp(null) }
         externalNav = findViewById(R.id.external_nav)
         serverSetup = findViewById(R.id.server_setup)
-        serverInput = findViewById(R.id.server_input)
+        serverHost = findViewById(R.id.server_host)
+        serverPort = findViewById(R.id.server_port)
         serverError = findViewById(R.id.server_error)
         serverConnect = findViewById(R.id.server_connect)
         serverConnect.setOnClickListener { connectServer() }
+        serverPort.setOnEditorActionListener { _, _, _ ->
+            connectServer()
+            true
+        }
         shellReminder = findViewById(R.id.shell_reminder)
         shellReminderBody = findViewById(R.id.shell_reminder_body)
         shellReminderIco = findViewById(R.id.shell_reminder_ico)
@@ -161,10 +168,13 @@ class MainActivity : AppCompatActivity() {
         })
         configureWebView()
         ReminderEngine.setInAppDelivery { req ->
-            runOnUiThread { deliverInAppReminder(req.body.ifBlank { req.title }) }
+            runOnUiThread { deliverInAppReminder(req) }
         }
         ReminderEngine.setNudgeDelivery { text ->
             runOnUiThread { showShellNudge(text) }
+        }
+        ReminderEngine.setReminderPresentedListener { id ->
+            runOnUiThread { hideH5Reminder(id) }
         }
         startContent()
     }
@@ -276,9 +286,10 @@ class MainActivity : AppCompatActivity() {
     private fun showServerSetup(prefill: String, error: String?) {
         serverSetup.visibility = View.VISIBLE
         refreshInAppReminderGate()
-        if (serverInput.text.isNullOrBlank() && prefill.isNotBlank()) {
-            serverInput.setText(prefill)
-            serverInput.setSelection(serverInput.text?.length ?: 0)
+        if (serverHost.text.isNullOrBlank() && prefill.isNotBlank()) {
+            fillServerFields(prefill)
+        } else if (serverPort.text.isNullOrBlank()) {
+            serverPort.setText(getString(R.string.server_port_default))
         }
         if (error.isNullOrBlank()) {
             serverError.text = ""
@@ -289,17 +300,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun fillServerFields(raw: String) {
+        val fields = ServerAddress.fieldsFromSaved(raw)
+        serverHost.setText(fields.host)
+        serverHost.setSelection(serverHost.text?.length ?: 0)
+        serverPort.setText(fields.port)
+    }
+
     private fun connectServer() {
-        val normalized = ServerAddress.normalize(serverInput.text?.toString().orEmpty())
+        val hostRaw = serverHost.text?.toString().orEmpty()
+        val portRaw = serverPort.text?.toString().orEmpty()
+        val normalized = ServerAddress.normalize(hostRaw, portRaw)
         if (normalized == null) {
             showServerSetup(
-                serverInput.text?.toString().orEmpty(),
-                "请填写域名或 IP，例如 example.com:8443",
+                "",
+                if (hostRaw.isBlank()) "请填写域名或 IP" else "请检查地址和端口。端口应是 1 到 65535。",
             )
             return
         }
-        serverInput.setText(normalized)
-        serverInput.setSelection(normalized.length)
+        fillServerFields(normalized)
         serverConnect.isEnabled = false
         serverConnect.text = getString(R.string.server_connecting)
         lifecycleScope.launch {
@@ -390,29 +409,59 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun deliverInAppReminder(text: String) {
+    private fun deliverInAppReminder(req: com.adhd.shell.reminder.ReminderRequest) {
         if (!::webView.isInitialized) return
-        val msg = text.ifBlank { "该看看待办啦" }
+        val msg = req.body.ifBlank { req.title }.ifBlank { "该看看待办啦" }
         // 外链页：盖在网页上弹壳内卡，不整页切到待办；忽略后继续看网页。
         if (isExternalPage()) {
-            showShellReminder(msg)
+            showShellReminder(req.id, msg)
             return
         }
         val payload = JSONObject.quote(msg)
+        val idArg = JSONObject.quote(req.id)
         webView.evaluateJavascript(
-            "if(window.__adhdShowReminder) window.__adhdShowReminder($payload)",
+            "if(window.__adhdShowReminder) window.__adhdShowReminder($payload, $idArg)",
             null,
         )
     }
 
-    private fun showShellReminder(text: String) {
+    private fun hideH5Reminder(id: String) {
+        if (!::webView.isInitialized) return
+        val idArg = JSONObject.quote(id)
+        webView.evaluateJavascript(
+            "if(window.__adhdNativeReminderHandled) window.__adhdNativeReminderHandled($idArg)",
+            null,
+        )
+    }
+
+    private fun showShellReminder(id: String, text: String) {
         if (!::shellReminder.isInitialized) return
         shellOverlayMode = "reminder"
+        shellReminderId = id
+        Prefs.setActiveReminderId(this, id)
         shellReminderIco.text = "⏰"
         shellReminderBody.text = text
         shellReminderDismiss.text = getString(R.string.shell_reminder_dismiss)
         shellReminderGoto.text = getString(R.string.shell_reminder_goto)
         shellReminder.visibility = View.VISIBLE
+    }
+
+    private fun acknowledgeReminderFromShell() {
+        val id = shellReminderId.ifBlank { Prefs.activeReminderId(this) }
+        if (id.isNotBlank()) ReminderEngine.dismissReminder(this, id)
+        shellReminderId = ""
+        hideH5Reminder(id)
+    }
+
+    private fun acknowledgeNudgeFromShell() {
+        val id = Prefs.activeNudgeId(this)
+        ReminderEngine.dismissNudge(this)
+        if (id.isNotBlank() && ::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "if(window.__adhdAckNudge) window.__adhdAckNudge(${JSONObject.quote(id)})",
+                null,
+            )
+        }
     }
 
     /** AI 召回：盖在当前页（含休息区外链）上；再歇一会留页，去电脑才回站内。 */
@@ -446,8 +495,10 @@ class MainActivity : AppCompatActivity() {
                 extendRestOnExternal()
             }
             "nudge" -> {
-                // 再歇一会：关掉弹层，继续留在当前网页。
+                // 用户确认后立刻 ack，同一条强制通知不再补弹。
+                acknowledgeNudgeFromShell()
             }
+            "reminder" -> acknowledgeReminderFromShell()
         }
         shellOverlayMode = "reminder"
     }
@@ -478,11 +529,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (mode == "nudge") {
+            acknowledgeNudgeFromShell()
             Prefs.setRestReturnUrl(this, null)
             Prefs.setRestHistoryHeld(this, false)
             returnToApp("pomodoro")
             return
         }
+        if (mode == "reminder") acknowledgeReminderFromShell()
         Prefs.setRestReturnUrl(this, null)
         Prefs.setRestHistoryHeld(this, false)
         returnToApp("todo")
@@ -720,7 +773,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::webView.isInitialized) webView.onResume()
-        if (Prefs.getToken(this) != null) WsClient.ensureConnected(this)
+        if (Prefs.getToken(this) != null) {
+            WsClient.ensureConnected(this)
+            com.adhd.shell.sync.NudgeAck.syncPendingAsync(this)
+        }
         OverlayService.ensureRunning(this)
         OverlayService.refreshState(this)
         FocusSessionSync.flushAsync(this)
@@ -774,6 +830,7 @@ class MainActivity : AppCompatActivity() {
         ReminderEngine.setSurface(ReminderSurface.BACKGROUND)
         ReminderEngine.setInAppDelivery(null)
         ReminderEngine.setNudgeDelivery(null)
+        ReminderEngine.setReminderPresentedListener(null)
         WsClient.setEventListener { _, _ -> }
         super.onDestroy()
     }

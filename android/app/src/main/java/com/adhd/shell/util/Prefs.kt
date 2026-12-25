@@ -25,6 +25,10 @@ object Prefs {
     private const val K_ORB_X = "orb_x"
     private const val K_ORB_Y = "orb_y"
     private const val K_ORB_SIDE = "orb_side"
+    private const val K_DISMISSED_NUDGES = "dismissed_nudge_ids"
+    private const val K_ACTIVE_NUDGE = "active_nudge_id"
+    private const val K_DISMISSED_REMINDERS = "dismissed_reminder_ids"
+    private const val K_ACTIVE_REMINDER = "active_reminder_id"
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -164,6 +168,56 @@ object Prefs {
             .putInt(K_ORB_X, x)
             .putInt(K_ORB_Y, y)
             .putString(K_ORB_SIDE, side)
+            .apply()
+    }
+
+    fun activeNudgeId(ctx: Context): String = sp(ctx).getString(K_ACTIVE_NUDGE, "") ?: ""
+    fun setActiveNudgeId(ctx: Context, id: String) =
+        sp(ctx).edit().putString(K_ACTIVE_NUDGE, id).apply()
+
+    fun dismissedNudgeIds(ctx: Context): String =
+        sp(ctx).getString(K_DISMISSED_NUDGES, "") ?: ""
+
+    fun isNudgeDismissed(ctx: Context, id: String): Boolean {
+        if (id.isBlank()) return false
+        val raw = sp(ctx).getString(K_DISMISSED_NUDGES, "") ?: ""
+        return raw.split(',').any { it == id }
+    }
+
+    fun markNudgeDismissed(ctx: Context, id: String) {
+        if (id.isBlank()) return
+        val kept = ((sp(ctx).getString(K_DISMISSED_NUDGES, "") ?: "")
+            .split(',')
+            .filter { it.isNotBlank() && it != id } + id)
+            .takeLast(20)
+        sp(ctx).edit()
+            .putString(K_DISMISSED_NUDGES, kept.joinToString(","))
+            .putString(K_ACTIVE_NUDGE, "")
+            .apply()
+    }
+
+    fun activeReminderId(ctx: Context): String = sp(ctx).getString(K_ACTIVE_REMINDER, "") ?: ""
+    fun setActiveReminderId(ctx: Context, id: String) =
+        sp(ctx).edit().putString(K_ACTIVE_REMINDER, id).apply()
+
+    fun dismissedReminderIds(ctx: Context): String =
+        sp(ctx).getString(K_DISMISSED_REMINDERS, "") ?: ""
+
+    fun isReminderDismissed(ctx: Context, id: String): Boolean {
+        if (id.isBlank()) return false
+        val raw = sp(ctx).getString(K_DISMISSED_REMINDERS, "") ?: ""
+        return raw.split(',').any { it == id }
+    }
+
+    fun markReminderDismissed(ctx: Context, id: String) {
+        if (id.isBlank()) return
+        val kept = ((sp(ctx).getString(K_DISMISSED_REMINDERS, "") ?: "")
+            .split(',')
+            .filter { it.isNotBlank() && it != id } + id)
+            .takeLast(40)
+        sp(ctx).edit()
+            .putString(K_DISMISSED_REMINDERS, kept.joinToString(","))
+            .putString(K_ACTIVE_REMINDER, "")
             .apply()
     }
 }

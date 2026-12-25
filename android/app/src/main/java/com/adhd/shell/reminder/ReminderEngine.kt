@@ -54,7 +54,10 @@ object ReminderEngine {
     @Volatile private var surface: ReminderSurface = ReminderSurface.BACKGROUND
     @Volatile private var inAppDelivery: ((ReminderRequest) -> Unit)? = null
     @Volatile private var nudgeDelivery: ((String) -> Unit)? = null
-    private val pendingNudges = mutableListOf<String>()
+    @Volatile private var reminderPresented: ((String) -> Unit)? = null
+    private data class PendingNudge(val id: String, val body: String)
+    private val pendingNudges = mutableListOf<PendingNudge>()
+    @Volatile private var showingNudgeId: String = ""
 
     /** 站内页可自己弹提醒时，原生 WS 应跳过 ReminderEngine，避免与 H5 弹窗叠两次。 */
     fun shouldDeferToInAppUi(): Boolean = surface == ReminderSurface.IN_APP
@@ -79,31 +82,70 @@ object ReminderEngine {
         nudgeDelivery = listener
     }
 
+    /** 原生已经接手这条普通提醒：让 H5 收起同内容弹窗，避免关掉闹钟后又冒出来。 */
+    fun setReminderPresentedListener(listener: ((String) -> Unit)?) {
+        reminderPresented = listener
+    }
+
     /**
      * 强制通知。只有番茄专注计时中才顺延；其余多通道齐发，避免单一弹窗路径失败。
      */
     fun handleNudge(ctx: Context, id: String, text: String) {
         val body = text.ifBlank { "回到电脑上看看" }
+        if (Prefs.isNudgeDismissed(ctx, id)) {
+            Log.d(TAG, "召回已确认，不再呈现: $id")
+            com.adhd.shell.sync.NudgeAck.ackAsync(ctx, id)
+            return
+        }
         if (Prefs.inFocus(ctx)) {
             Log.d(TAG, "专注期，顺延召回: $id")
-            pendingNudges.add(body)
+            if (pendingNudges.none { it.id == id }) pendingNudges.add(PendingNudge(id, body))
             OverlayService.showDeferred(ctx)
             return
         }
+        if (id.isNotBlank() && id == showingNudgeId) {
+            Log.d(TAG, "同一条召回已在呈现，跳过重复弹窗: $id")
+            return
+        }
         Log.d(TAG, "呈现召回 surface=$surface id=$id")
+        showingNudgeId = id
+        Prefs.setActiveNudgeId(ctx, id)
         val req = ReminderRequest(id = id, title = "回电脑看看", body = body, strong = true)
         // 多通道：壳内卡 + 悬浮条 + 系统通知；后台再加全屏闹钟。
+        // 服务端保持 pending，直到用户点掉后再 ack，避免「弹了但没看到」丢消息。
         wakeUp(ctx)
         runCatching { nudgeDelivery?.invoke(body) }
         OverlayService.showBanner(ctx, req.title, req.body, null)
         postNotification(ctx, req, silent = false, fullScreen = true)
         if (surface == ReminderSurface.BACKGROUND || nudgeDelivery == null) {
-            launchAlarmActivity(ctx, req)
+            launchAlarmActivity(ctx, req, kind = FullscreenAlarmActivity.KIND_NUDGE)
         }
+        // 展示后先尝试 ack；失败则保持 pending，用户点掉时再补一次。
         com.adhd.shell.sync.NudgeAck.ackAsync(ctx, id)
     }
 
+    fun dismissNudge(ctx: Context) {
+        val id = showingNudgeId.ifBlank { Prefs.activeNudgeId(ctx) }
+        showingNudgeId = ""
+        if (id.isNotBlank()) {
+            com.adhd.shell.sync.NudgeAck.dismissAndAck(ctx, id)
+        }
+    }
+
+    fun dismissReminder(ctx: Context, id: String) {
+        if (id.isBlank()) return
+        Prefs.markReminderDismissed(ctx, id)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(id.hashCode())
+        com.adhd.shell.sync.ReminderAck.dismissAsync(ctx, id)
+        runCatching { reminderPresented?.invoke(id) }
+    }
+
     fun handle(ctx: Context, req: ReminderRequest) {
+        if (Prefs.isReminderDismissed(ctx, req.id)) {
+            Log.d(TAG, "提醒已确认，不再呈现: ${req.id}")
+            return
+        }
         when {
             Prefs.inFocus(ctx) -> {
                 Log.d(TAG, "专注期，顺延提醒: ${req.id}")
@@ -125,6 +167,7 @@ object ReminderEngine {
     }
 
     private fun strong(ctx: Context, req: ReminderRequest) {
+        Prefs.setActiveReminderId(ctx, req.id)
         when (surface) {
             ReminderSurface.IN_APP -> {
                 Log.d(TAG, "站内页可见，仅页面内弹窗: ${req.id}")
@@ -134,12 +177,15 @@ object ReminderEngine {
                 // 盖在当前网页上弹壳内卡：忽略继续看网页，查看待办才切走。
                 Log.d(TAG, "外链浏览中，网页上弹壳内提醒: ${req.id}")
                 inAppDelivery?.invoke(req)
+                runCatching { reminderPresented?.invoke(req.id) }
             }
             ReminderSurface.BACKGROUND -> {
                 wakeUp(ctx)
                 OverlayService.showBanner(ctx, req.title, req.body, req.taskId)
                 postNotification(ctx, req, silent = false, fullScreen = req.strong)
-                if (req.strong) launchAlarmActivity(ctx, req)
+                if (req.strong) launchAlarmActivity(ctx, req, kind = FullscreenAlarmActivity.KIND_REMINDER)
+                // H5 自己的 WS 也会收到同一条；先让页面收起，避免关掉全屏闹钟后又看到卡片。
+                runCatching { reminderPresented?.invoke(req.id) }
             }
         }
     }
@@ -192,7 +238,7 @@ object ReminderEngine {
         if (pendingNudges.isNotEmpty()) {
             val nudges = pendingNudges.toList()
             pendingNudges.clear()
-            nudges.forEach { handleNudge(ctx, "nudge-flush-${System.currentTimeMillis()}", it) }
+            nudges.forEach { handleNudge(ctx, it.id, it.body) }
         }
     }
 
@@ -207,13 +253,14 @@ object ReminderEngine {
         wl.acquire(10 * 1000L)
     }
 
-    private fun launchAlarmActivity(ctx: Context, req: ReminderRequest) {
+    private fun launchAlarmActivity(ctx: Context, req: ReminderRequest, kind: String) {
         val intent = Intent(ctx, FullscreenAlarmActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(FullscreenAlarmActivity.EXTRA_TITLE, req.title)
             putExtra(FullscreenAlarmActivity.EXTRA_BODY, req.body)
             putExtra(FullscreenAlarmActivity.EXTRA_ID, req.id)
             putExtra(FullscreenAlarmActivity.EXTRA_TASK_ID, req.taskId)
+            putExtra(FullscreenAlarmActivity.EXTRA_KIND, kind)
         }
         ctx.startActivity(intent)
     }

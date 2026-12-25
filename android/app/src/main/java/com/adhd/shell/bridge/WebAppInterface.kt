@@ -57,6 +57,18 @@ class WebAppInterface(private val activity: MainActivity) {
     fun getServerBase(): String =
         Prefs.getServer(ctx, com.adhd.shell.BuildConfig.SERVER_BASE_URL)
 
+    /** 用户已点掉的强制通知 id，逗号分隔。H5 用来避免确认后再次弹同一条。 */
+    @JavascriptInterface
+    fun dismissedNudgeIds(): String = Prefs.dismissedNudgeIds(ctx)
+
+    @JavascriptInterface
+    fun dismissedReminderIds(): String = Prefs.dismissedReminderIds(ctx)
+
+    @JavascriptInterface
+    fun dismissReminder(id: String) {
+        ReminderEngine.dismissReminder(ctx, id)
+    }
+
     @JavascriptInterface
     fun startFocus(minutes: Int) {
         val until = System.currentTimeMillis() + minutes * 60_000L

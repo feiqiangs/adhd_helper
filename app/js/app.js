@@ -17,6 +17,10 @@
     selectedTag: '',
     page: 'todo',
     shownNudgeId: 0,
+    ackedNudgeIds: {},
+    shownReminderId: 0,
+    dismissedReminderIds: {},
+    handledReminderIds: {},
     restSites: null,
     restLinks: [],
     focusMin: 25,
@@ -77,6 +81,8 @@
   function enterApp() {
     $('#login-view').classList.add('hidden');
     $('#app-view').classList.remove('hidden');
+    loadAckedNudges();
+    loadDismissedReminders();
     loadSettings().then(() => {
       resumeActiveSession();
       refreshAll();
@@ -813,7 +819,69 @@
   };
 
   // ---------- 提醒弹窗 ----------
-  function showReminder(text) {
+  const DISMISSED_REMINDER_KEY = 'adhd_dismissed_reminder_ids';
+
+  function loadDismissedReminders() {
+    state.dismissedReminderIds = {};
+    state.handledReminderIds = {};
+    try {
+      const raw = JSON.parse(localStorage.getItem(DISMISSED_REMINDER_KEY) || '[]');
+      (Array.isArray(raw) ? raw : []).forEach((id) => {
+        const n = Number(id);
+        if (n > 0) state.dismissedReminderIds[n] = true;
+      });
+    } catch {
+      state.dismissedReminderIds = {};
+    }
+    String(NativeBridge.dismissedReminderIds() || '').split(',').forEach((id) => {
+      const n = Number(id);
+      if (n > 0) {
+        state.dismissedReminderIds[n] = true;
+        state.handledReminderIds[n] = true;
+      }
+    });
+  }
+
+  function rememberReminderId(mapName, id) {
+    const n = Number(id);
+    if (!(n > 0)) return;
+    state[mapName][n] = true;
+    if (mapName !== 'dismissedReminderIds') return;
+    const ids = Object.keys(state.dismissedReminderIds).map(Number).filter((x) => x > 0).slice(-40);
+    try { localStorage.setItem(DISMISSED_REMINDER_KEY, JSON.stringify(ids)); } catch {}
+  }
+
+  function reminderAlreadySettled(id) {
+    const n = Number(id);
+    if (!(n > 0)) return false;
+    return !!(state.dismissedReminderIds[n] || state.handledReminderIds[n]);
+  }
+
+  function hideReminderPopupIfMatch(id) {
+    const popup = $('#reminder-popup');
+    if (!popup || popup.dataset.mode !== 'reminder') return;
+    if (id && state.shownReminderId && Number(id) !== Number(state.shownReminderId)) return;
+    popup.classList.add('hidden');
+  }
+
+  function dismissCurrentReminder() {
+    const popup = $('#reminder-popup');
+    if (!popup || popup.dataset.mode !== 'reminder') return;
+    const id = Number(state.shownReminderId) || 0;
+    if (id > 0) {
+      rememberReminderId('dismissedReminderIds', id);
+      rememberReminderId('handledReminderIds', id);
+      NativeBridge.dismissReminder(id);
+      API.dismissReminder(id).catch(() => {});
+    }
+  }
+
+  function showReminder(payload) {
+    const data = payload && typeof payload === 'object' ? payload : { content: payload };
+    const text = data && data.content ? data.content : '该看看待办啦';
+    const id = Number(data && data.id) || 0;
+    if (reminderAlreadySettled(id)) return;
+    state.shownReminderId = id;
     const ico = document.querySelector('.reminder-ico');
     if (ico) ico.textContent = '⏰';
     $('#reminder-dismiss').textContent = '忽略';
@@ -824,20 +892,78 @@
   }
 
   /** 原生壳在站内页前台时把本地闹钟提醒交给页面内弹窗（与 WS 提醒同一张卡）。 */
-  global.__adhdShowReminder = function (text) {
-    showReminder(text || '该看看待办啦');
+  global.__adhdShowReminder = function (text, id) {
+    showReminder({ content: text || '该看看待办啦', id: id || 0 });
+  };
+
+  /** 原生已用闹钟/壳内卡接手这条提醒：收起 H5 卡，避免关掉闹钟后又看到同一条。 */
+  global.__adhdNativeReminderHandled = function (id) {
+    rememberReminderId('handledReminderIds', id);
+    hideReminderPopupIfMatch(id);
+  };
+
+  const ACKED_NUDGE_KEY = 'adhd_acked_nudge_ids';
+
+  function loadAckedNudges() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(ACKED_NUDGE_KEY) || '[]');
+      state.ackedNudgeIds = {};
+      (Array.isArray(raw) ? raw : []).forEach((id) => {
+        const n = Number(id);
+        if (n > 0) state.ackedNudgeIds[n] = true;
+      });
+    } catch {
+      state.ackedNudgeIds = {};
+    }
+    String(NativeBridge.dismissedNudgeIds() || '').split(',').forEach((id) => {
+      const n = Number(id);
+      if (n > 0) state.ackedNudgeIds[n] = true;
+    });
+  }
+
+  function rememberAckedNudge(id) {
+    const n = Number(id);
+    if (!(n > 0)) return;
+    state.ackedNudgeIds[n] = true;
+    const ids = Object.keys(state.ackedNudgeIds).map(Number).filter((x) => x > 0).slice(-20);
+    try { localStorage.setItem(ACKED_NUDGE_KEY, JSON.stringify(ids)); } catch {}
+  }
+
+  function ackNudgeNow(id) {
+    const n = Number(id);
+    if (!(n > 0)) return;
+    rememberAckedNudge(n);
+    API.ackNudge(n).catch(() => {});
+  }
+
+  function dismissCurrentNudge() {
+    const popup = $('#reminder-popup');
+    if (popup && popup.dataset.mode === 'nudge' && state.shownNudgeId) {
+      ackNudgeNow(state.shownNudgeId);
+    }
+  }
+
+  global.__adhdAckNudge = function (id) {
+    ackNudgeNow(id);
+    const popup = $('#reminder-popup');
+    if (popup && popup.dataset.mode === 'nudge') popup.classList.add('hidden');
   };
 
   function showRestNudge(payload) {
     // 站内任意页都弹；外链由原生壳弹。番茄专注计时中不弹（原生 Prefs 会顺延）。
     const text = payload && payload.content ? payload.content : '';
     if (!text) return;
+    const nid = Number(payload.id) || 0;
+    if (nid && state.ackedNudgeIds[nid]) {
+      API.ackNudge(nid).catch(() => {});
+      return;
+    }
     const focusOn = state.activeSession
       && state.activeSession.kind === 'focus'
       && Number(state.activeSession.endsAt) > Date.now();
     if (focusOn) return;
-    if (payload.id && payload.id === state.shownNudgeId) return;
-    state.shownNudgeId = payload.id || 0;
+    if (nid && nid === Number(state.shownNudgeId)) return;
+    state.shownNudgeId = nid || 0;
     const ico = document.querySelector('.reminder-ico');
     if (ico) ico.textContent = '💻';
     $('#reminder-dismiss').textContent = '再歇一会';
@@ -845,9 +971,7 @@
     $('#reminder-popup').dataset.mode = 'nudge';
     $('#reminder-content').textContent = text;
     $('#reminder-popup').classList.remove('hidden');
-    if (payload.id) {
-      API.ackNudge(payload.id).catch(() => {});
-    }
+    if (nid) API.ackNudge(nid).catch(() => {});
   }
 
   async function reportZone(zone) {
@@ -886,8 +1010,7 @@
     });
     state.ws.on('task_deleted', () => syncTasks());
     state.ws.on('reminder', (payload) => {
-      const text = payload && payload.content ? payload.content : '该看看待办啦';
-      showReminder(text);
+      showReminder(payload || {});
     });
     state.ws.on('rest_nudge', (payload) => {
       // 原生也会弹；H5 再兜一层。shownNudgeId 去重，避免叠两次。
@@ -1315,6 +1438,8 @@
     // 提醒弹窗
     $('#reminder-dismiss').addEventListener('click', () => {
       const mode = $('#reminder-popup').dataset.mode;
+      dismissCurrentNudge();
+      dismissCurrentReminder();
       $('#reminder-popup').classList.add('hidden');
       // 延迟休息/专注：只重开计时，不切页面（外链上由壳内弹窗处理）。
       if (mode === 'session-rest') {
@@ -1324,6 +1449,8 @@
     });
     $('#reminder-goto').addEventListener('click', () => {
       const mode = $('#reminder-popup').dataset.mode;
+      dismissCurrentNudge();
+      dismissCurrentReminder();
       $('#reminder-popup').classList.add('hidden');
       if (mode === 'nudge') return;
       if (mode === 'session-rest') {
