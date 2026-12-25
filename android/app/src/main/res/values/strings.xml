@@ -47,8 +47,12 @@
     <string name="shell_nudge_goto">去电脑上继续</string>
 
     <string name="server_setup_title">填写服务器地址</string>
-    <string name="server_setup_desc">填写你的服务器地址，例如 http://域名:8443 或 http://IP:8443。</string>
-    <string name="server_input_hint">http://域名或IP:8443</string>
+    <string name="server_setup_desc">分别填写域名或 IP，以及端口。不用写 http://。默认用 http 连接，端口默认 8443。</string>
+    <string name="server_host_label">地址</string>
+    <string name="server_host_hint">域名或 IP</string>
+    <string name="server_port_label">端口</string>
+    <string name="server_port_hint">8443</string>
+    <string name="server_port_default">8443</string>
     <string name="server_connect">连接</string>
     <string name="server_connecting">正在连接…</string>
     <string name="server_unreachable">连不上服务器。请确认地址，以及云服务器安全组已放行端口。</string>

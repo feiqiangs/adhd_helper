@@ -125,18 +125,54 @@
                     android:textColor="@color/ink_soft"
                     android:textSize="14sp" />
 
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="@string/server_host_label"
+                    android:textColor="@color/ink"
+                    android:textSize="14sp" />
+
                 <EditText
-                    android:id="@+id/server_input"
+                    android:id="@+id/server_host"
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
-                    android:layout_marginTop="20dp"
+                    android:layout_marginTop="6dp"
                     android:background="@color/surface"
-                    android:hint="@string/server_input_hint"
+                    android:hint="@string/server_host_hint"
+                    android:imeOptions="actionNext"
                     android:importantForAutofill="no"
-                    android:inputType="textUri"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:nextFocusDown="@id/server_port"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:textColor="@color/ink"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/server_port_label"
+                    android:textColor="@color/ink"
+                    android:textSize="14sp" />
+
+                <EditText
+                    android:id="@+id/server_port"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/surface"
+                    android:hint="@string/server_port_hint"
+                    android:imeOptions="actionGo"
+                    android:importantForAutofill="no"
+                    android:inputType="number"
+                    android:maxLength="5"
                     android:maxLines="1"
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
+                    android:text="@string/server_port_default"
                     android:textColor="@color/ink"
                     android:textSize="16sp" />
 

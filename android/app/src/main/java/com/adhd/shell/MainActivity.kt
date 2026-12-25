@@ -70,7 +70,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var externalNav: LinearLayout
     private val savedPageUrls = mutableSetOf<String>()
     private lateinit var serverSetup: View
-    private lateinit var serverInput: EditText
+    private lateinit var serverHost: EditText
+    private lateinit var serverPort: EditText
     private lateinit var serverError: TextView
     private lateinit var serverConnect: Button
     private var clearHistoryOnAppReturn = false
@@ -100,10 +101,15 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.external_back).setOnClickListener { returnToApp(null) }
         externalNav = findViewById(R.id.external_nav)
         serverSetup = findViewById(R.id.server_setup)
-        serverInput = findViewById(R.id.server_input)
+        serverHost = findViewById(R.id.server_host)
+        serverPort = findViewById(R.id.server_port)
         serverError = findViewById(R.id.server_error)
         serverConnect = findViewById(R.id.server_connect)
         serverConnect.setOnClickListener { connectServer() }
+        serverPort.setOnEditorActionListener { _, _, _ ->
+            connectServer()
+            true
+        }
         shellReminder = findViewById(R.id.shell_reminder)
         shellReminderBody = findViewById(R.id.shell_reminder_body)
         shellReminderIco = findViewById(R.id.shell_reminder_ico)
@@ -280,9 +286,10 @@ class MainActivity : AppCompatActivity() {
     private fun showServerSetup(prefill: String, error: String?) {
         serverSetup.visibility = View.VISIBLE
         refreshInAppReminderGate()
-        if (serverInput.text.isNullOrBlank() && prefill.isNotBlank()) {
-            serverInput.setText(prefill)
-            serverInput.setSelection(serverInput.text?.length ?: 0)
+        if (serverHost.text.isNullOrBlank() && prefill.isNotBlank()) {
+            fillServerFields(prefill)
+        } else if (serverPort.text.isNullOrBlank()) {
+            serverPort.setText(getString(R.string.server_port_default))
         }
         if (error.isNullOrBlank()) {
             serverError.text = ""
@@ -293,17 +300,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun fillServerFields(raw: String) {
+        val fields = ServerAddress.fieldsFromSaved(raw)
+        serverHost.setText(fields.host)
+        serverHost.setSelection(serverHost.text?.length ?: 0)
+        serverPort.setText(fields.port)
+    }
+
     private fun connectServer() {
-        val normalized = ServerAddress.normalize(serverInput.text?.toString().orEmpty())
+        val hostRaw = serverHost.text?.toString().orEmpty()
+        val portRaw = serverPort.text?.toString().orEmpty()
+        val normalized = ServerAddress.normalize(hostRaw, portRaw)
         if (normalized == null) {
             showServerSetup(
-                serverInput.text?.toString().orEmpty(),
-                "请填写域名或 IP，例如 example.com:8443",
+                "",
+                if (hostRaw.isBlank()) "请填写域名或 IP" else "请检查地址和端口。端口应是 1 到 65535。",
             )
             return
         }
-        serverInput.setText(normalized)
-        serverInput.setSelection(normalized.length)
+        fillServerFields(normalized)
         serverConnect.isEnabled = false
         serverConnect.text = getString(R.string.server_connecting)
         lifecycleScope.launch {
